@@ -35,6 +35,7 @@ struct Current {
 /// What is being tracked right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Now {
+    pub app_id: i64,
     pub app: String,
     pub category: String,
     pub since: i64,
@@ -130,6 +131,7 @@ impl Engine {
 
     pub fn now(&self) -> Option<Now> {
         self.current.as_ref().map(|c| Now {
+            app_id: c.app_id,
             app: c.name.clone(),
             category: c.category.clone(),
             since: c.start,

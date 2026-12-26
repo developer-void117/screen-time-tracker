@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { AppIcon } from "./AppIcon";
-import { api, type AppUsage, type Summary } from "./api";
-import { addDays, CATEGORIES, clock, dayLabel, duration, isoDate, share } from "./format";
+import { api, type AppUsage, type Bucket, type Summary } from "./api";
+import { addDays, CATEGORIES, clock, colour, dayLabel, duration, isoDate, share } from "./format";
 import { Icon } from "./icons";
-import { colour, StackedBars, type Bar } from "./StackedBars";
+import { CountUp } from "./CountUp";
+import { StackedBars, type Bar } from "./StackedBars";
 import { usePolled } from "./usePolled";
-import { averagePerDay, comparison } from "./week";
+import { activeHours, averagePerDay, comparison, difference } from "./week";
 
 const FIRST_APPS = 8;
 
@@ -87,7 +88,9 @@ function WeekTiles({ week, before }: { week: Summary; before: Summary }) {
         <h2>
           <Icon name="average" /> Average per day
         </h2>
-        <p className="hero">{duration(average ?? 0)}</p>
+        <p className="hero">
+          <CountUp key={week.from} seconds={average ?? 0} />
+        </p>
         <p>{comparison(average, averagePerDay(before.buckets, now))}</p>
       </section>
       <section className="card">
@@ -109,11 +112,67 @@ function WeekTiles({ week, before }: { week: Summary; before: Summary }) {
         </h2>
         <p className="figure">{duration(week.total)}</p>
         <p className="muted">
-          {before.total > 0 ? `${duration(before.total)} the week before` : "Nothing recorded the week before"}
+          {before.total > 0
+            ? `${duration(before.total)} the week before`
+            : "Nothing recorded the week before"}
         </p>
       </section>
     </div>
   );
+}
+
+/** The day at a glance: total against the day before, top app and longest stretch. */
+function DayBanner({ day, today }: { day: Summary; today: boolean }) {
+  const top = day.apps[0];
+  const than = today ? "yesterday by this time" : "the day before";
+  return (
+    <section className="card accent banner">
+      <div className="banner-total">
+        <h2>
+          <Icon name="Today" /> Total screen time
+        </h2>
+        <p className="hero">
+          <CountUp key={day.from} seconds={day.total} />
+        </p>
+        <p>
+          {day.day_before === null
+            ? `Nothing recorded ${today ? "yesterday" : "the day before"}`
+            : difference(day.total, day.day_before, than)}
+        </p>
+      </div>
+      {top && (
+        <>
+          <div className="panel">
+            <h2>
+              <Icon name="top" /> Most used app
+            </h2>
+            <p className="figure with-icon">
+              <AppIcon app={top} />
+              {top.name}
+            </p>
+            <p>
+              {duration(top.seconds)}, {share(top.seconds, day.total)} of your time
+            </p>
+          </div>
+          <div className="panel">
+            <h2>
+              <Icon name="total" /> Longest stretch
+            </h2>
+            <p className="figure">{duration(day.longest_stretch)}</p>
+            <p>without a 5-minute break</p>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The apps behind one bar, longest first. */
+function appsIn(bucket: Bucket, apps: AppUsage[]): AppUsage[] {
+  return apps
+    .filter((a) => bucket.by_app[a.app_id] > 0)
+    .map((a) => ({ ...a, seconds: bucket.by_app[a.app_id] }))
+    .sort((a, b) => b.seconds - a.seconds);
 }
 
 /** The Dashboard page (seven days by date) and the Today page (one day by hour). */
@@ -136,16 +195,19 @@ export function Usage({ range }: { range: "day" | "week" }) {
   if (!loaded) return <p className="muted">{error ? `Could not load: ${error}` : "Loading…"}</p>;
   const { data, before } = loaded;
 
-  const bars: Bar[] = data.buckets.map((b, i) => {
+  const [first, last] = range === "day" ? activeHours(data.buckets) : [0, data.buckets.length];
+  const bars: Bar[] = data.buckets.slice(first, last).map((b, i) => {
+    const apps = appsIn(b, data.apps);
     if (range === "week") {
       const day = dayLabel(addDays(data.from, i));
-      return { label: day, title: day, values: b.by_category };
+      return { label: day, title: day, values: b.by_category, apps };
     }
     const from = clock(b.start);
     return {
-      label: i % 3 === 0 ? from : "",
+      label: last - first <= 12 || i % 3 === 0 ? from : "",
       title: `${from}–${clock(b.end)}`,
       values: b.by_category,
+      apps,
     };
   });
   const heading =
@@ -174,14 +236,7 @@ export function Usage({ range }: { range: "day" | "week" }) {
         </div>
       </div>
       {error && <p className="problem">Could not refresh: {error}</p>}
-      {range === "day" && (
-        <section className="card accent">
-          <h2>
-            <Icon name="Today" /> Total screen time
-          </h2>
-          <p className="hero">{duration(data.total)}</p>
-        </section>
-      )}
+      {range === "day" && <DayBanner day={data} today={end === null} />}
       {data.total === 0 ? (
         <section className="card">
           <p>Nothing recorded {range === "day" ? "on this day" : "in these days"} yet.</p>
@@ -198,20 +253,24 @@ export function Usage({ range }: { range: "day" | "week" }) {
               showTotals={range === "week"}
             />
           </section>
-          <CategoryShares summary={data} />
-          <section className="card">
-            <h2>Most used apps</h2>
-            <AppList apps={data.apps} showLimits={range === "day"} />
-          </section>
-          {data.background.length > 0 && (
+          <div className="columns">
+            <div>
+              <CategoryShares summary={data} />
+              {data.background.length > 0 && (
+                <section className="card">
+                  <h2>Open in the background</h2>
+                  <p className="muted note">
+                    Running while you used another app. Not part of your screen time.
+                  </p>
+                  <AppList apps={data.background} showLimits={false} />
+                </section>
+              )}
+            </div>
             <section className="card">
-              <h2>Open in the background</h2>
-              <p className="muted note">
-                Running while you used another app. Not part of your screen time.
-              </p>
-              <AppList apps={data.background} showLimits={false} />
+              <h2>Most used apps</h2>
+              <AppList apps={data.apps} showLimits={range === "day"} />
             </section>
-          )}
+          </div>
         </>
       )}
     </>

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { api, type Status } from "./api";
+import { AppIcon } from "./AppIcon";
 import { Apps } from "./Apps";
 import { duration } from "./format";
 import { Icon } from "./icons";
 import { SettingsPage } from "./SettingsPage";
-import { colour } from "./StackedBars";
 import { Usage } from "./Usage";
 import { usePolled } from "./usePolled";
 import "./App.css";
@@ -20,15 +20,23 @@ function Now({ status }: { status: Status | null }) {
   if (status.viewing) {
     return <p className="muted">Looking at your screen time. This is not counted.</p>;
   }
-  if (!status.app || status.since === null) return <p className="muted">No app in use</p>;
+  if (!status.app || status.app_id === null || status.since === null)
+    return <p className="muted">No app in use</p>;
+  const app = {
+    app_id: status.app_id,
+    name: status.app,
+    category: status.category ?? "Other",
+    seconds: status.today,
+  };
   return (
     <>
-      <p className="now-label">
-        <span className="dot" style={{ background: colour(status.category ?? "Other") }} />
-        Now
-      </p>
-      <p className="now-app">{status.app}</p>
-      <p className="muted">for {duration(Date.now() / 1000 - status.since)}</p>
+      <p className="now-label">Now</p>
+      <div className="now-app">
+        <AppIcon app={app} />
+        <p>{status.app}</p>
+      </div>
+      <p>{duration(status.today)} today</p>
+      <p className="muted">This time: {duration(Date.now() / 1000 - status.since)}</p>
     </>
   );
 }

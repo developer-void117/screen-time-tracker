@@ -8,6 +8,10 @@ export const CATEGORIES = [
   "Other",
 ] as const;
 
+export function colour(category: string): string {
+  return `var(--${category.toLowerCase()})`;
+}
+
 /** "2 h 5 min", "12 min", "under 1 min". */
 export function duration(seconds: number): string {
   const minutes = Math.floor(Math.max(0, seconds) / 60);

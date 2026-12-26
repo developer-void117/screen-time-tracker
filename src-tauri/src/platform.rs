@@ -69,7 +69,7 @@ pub fn file_name(path: &str) -> &str {
 }
 
 #[cfg(windows)]
-pub use win::{Input, Watcher, file_description, file_icon, running_exes};
+pub use win::{Input, Watcher, colour_title_bar, file_description, file_icon, running_exes};
 
 #[cfg(windows)]
 mod win {
@@ -78,6 +78,9 @@ mod win {
     use std::time::{Duration, Instant};
 
     use windows::Win32::Foundation::{CloseHandle, HWND, RECT};
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute,
+    };
     use windows::Win32::Graphics::Gdi::{
         BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits,
         GetMonitorInfoW, HBITMAP, HDC, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow,
@@ -211,6 +214,18 @@ mod win {
 
     fn snapshot_exe(pid: u32) -> Option<String> {
         each_process(|id, exe| (id == pid).then_some(exe))
+    }
+
+    /// Colour the title bar of our own window (`0xRRGGBB`). Windows 10 cannot do this and
+    /// keeps its normal title bar.
+    pub fn colour_title_bar(hwnd: *mut c_void, bar: u32, ink: u32) {
+        for (what, rgb) in [(DWMWA_CAPTION_COLOR, bar), (DWMWA_TEXT_COLOR, ink)] {
+            // Windows wants 0xBBGGRR.
+            let colour = rgb.swap_bytes() >> 8;
+            // SAFETY: the attribute is a u32 that lives through the call, with its true size.
+            let _ =
+                unsafe { DwmSetWindowAttribute(HWND(hwnd), what, (&raw const colour).cast(), 4) };
+        }
     }
 
     /// Lower-case exe names of everything that runs, from the public process list. No program

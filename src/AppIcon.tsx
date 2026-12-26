@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type AppUsage } from "./api";
-import { colour } from "./StackedBars";
+import { colour } from "./format";
 
 /** Finished and running requests, so each icon is read once while the window is open. An app
  * without one is asked about again: where it is installed may only be known after its next use. */
@@ -29,7 +29,11 @@ function icon(appId: number): Promise<string | null> {
 }
 
 /** The app's own icon, or its first letter on its category's colour. */
-export function AppIcon({ app }: { app: AppUsage }) {
+export function AppIcon({
+  app,
+}: {
+  app: Pick<AppUsage, "app_id" | "name" | "category" | "seconds">;
+}) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let current = true;

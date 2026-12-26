@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use chrono::{Days, Local, NaiveDate, Utc};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, Theme, WebviewWindowBuilder, WindowEvent, Wry};
+use tauri::{AppHandle, Manager, RunEvent, Theme, WebviewWindowBuilder, Window, WindowEvent, Wry};
 use tauri_plugin_notification::NotificationExt;
 
 use store::Store;
@@ -64,6 +64,18 @@ pub(crate) fn theme(name: &str) -> Option<Theme> {
     }
 }
 
+/// Give our own title bar the colour of the side menu (`--side` in App.css).
+pub(crate) fn colour_title_bar(window: &Window) {
+    let dark = window.theme().is_ok_and(|t| t == Theme::Dark);
+    let (bar, ink) = if dark { (0x131626, 0xeef0fb) } else { (0xffffff, 0x171a2b) };
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        platform::colour_title_bar(hwnd.0, bar, ink);
+    }
+    #[cfg(not(windows))]
+    let _ = (bar, ink);
+}
+
 /// Bring the dashboard to the front. It only exists while open: the web engine behind it
 /// needs far more memory than the tracker itself.
 fn show_window(app: &AppHandle) {
@@ -82,6 +94,7 @@ fn show_window(app: &AppHandle) {
             .and_then(|window| window.theme(look).build());
         match window {
             Ok(window) => {
+                colour_title_bar(&window.as_ref().window());
                 let _ = window.set_focus();
             }
             Err(e) => notify(&app, "Could not open the dashboard", &e.to_string()),
@@ -238,10 +251,10 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { .. } = event {
-                tray_hint(window.app_handle());
-            }
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { .. } => tray_hint(window.app_handle()),
+            WindowEvent::ThemeChanged(_) => colour_title_bar(window),
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             commands::day_summary,
@@ -257,6 +270,7 @@ pub fn run() {
             commands::set_break_minutes,
             commands::set_weekly_summary,
             commands::set_theme,
+            commands::set_accent,
             commands::set_paused,
             commands::set_autostart,
             commands::status,

@@ -1,7 +1,7 @@
 //! Notices when someone has used the PC for a long time without a break.
 
 /// Being away this long counts as a break.
-const BREAK_SECS: i64 = 5 * 60;
+pub const BREAK_SECS: i64 = 5 * 60;
 
 /// Follows one stretch of use. Pure logic: the caller supplies every time.
 #[derive(Debug, Default)]

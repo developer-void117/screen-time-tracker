@@ -30,12 +30,14 @@ pub struct AppUsage {
     pub limit_minutes: Option<i64>,
 }
 
-/// Seconds per category inside one time bucket (an hour, a day).
+/// Seconds per category and per app inside one time bucket (an hour, a day).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Bucket {
     pub start: i64,
     pub end: i64,
     pub by_category: BTreeMap<String, i64>,
+    /// Keyed by app id.
+    pub by_app: BTreeMap<i64, i64>,
 }
 
 /// A raw session for export.
@@ -238,33 +240,58 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Seconds per category in each consecutive bucket; `bounds` are bucket edges
+    /// Seconds per category and app in each consecutive bucket; `bounds` are bucket edges
     /// (n + 1 edges give n buckets). Sessions spanning edges are split between buckets.
     pub fn buckets(&self, bounds: &[i64]) -> Result<Vec<Bucket>> {
         let mut buckets: Vec<Bucket> = bounds
             .windows(2)
-            .map(|w| Bucket { start: w[0], end: w[1], by_category: BTreeMap::new() })
+            .map(|w| Bucket {
+                start: w[0],
+                end: w[1],
+                by_category: BTreeMap::new(),
+                by_app: BTreeMap::new(),
+            })
             .collect();
         let (Some(&from), Some(&to)) = (bounds.first(), bounds.last()) else {
             return Ok(buckets);
         };
         let mut stmt = self.conn.prepare(
-            "SELECT a.category, s.start, s.end FROM sessions s JOIN apps a ON a.id = s.app_id
+            "SELECT a.category, s.start, s.end, a.id FROM sessions s JOIN apps a ON a.id = s.app_id
              WHERE s.end > ?1 AND s.start < ?2 AND lower(a.exe) <> ?3",
         )?;
         let sessions = stmt.query_map(params![from, to, OWN_EXE], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
         })?;
         for session in sessions {
-            let (category, start, end) = session?;
+            let (category, start, end, app_id) = session?;
             for bucket in &mut buckets {
                 let overlap = end.min(bucket.end) - start.max(bucket.start);
                 if overlap > 0 {
                     *bucket.by_category.entry(category.clone()).or_insert(0) += overlap;
+                    *bucket.by_app.entry(app_id).or_insert(0) += overlap;
                 }
             }
         }
         Ok(buckets)
+    }
+
+    /// The most time recorded in `[from, to)` without a gap of `pause` seconds or more.
+    pub fn longest_stretch(&self, from: i64, to: i64, pause: i64) -> Result<i64> {
+        let (mut longest, mut stretch, mut last_end) = (0, 0, i64::MIN);
+        for s in self.sessions(from, to)? {
+            if s.start.saturating_sub(last_end) >= pause {
+                stretch = 0;
+            }
+            stretch += s.end - s.start;
+            longest = longest.max(stretch);
+            last_end = s.end;
+        }
+        Ok(longest)
     }
 
     /// Sessions in `[from, to)`, clipped, oldest first (CSV export).
@@ -594,6 +621,27 @@ mod tests {
         assert_eq!(s.app_path(1).unwrap().as_deref(), Some("C:\\x.exe"));
         assert_eq!(s.app_info("k").unwrap().1, "New X");
         assert_eq!(s.app_path(99).unwrap(), None);
+    }
+
+    #[test]
+    fn buckets_also_count_each_app() {
+        let (s, chrome, game) = store_with_apps();
+        session(&s, chrome, 50, 150);
+        session(&s, game, 150, 180);
+        let buckets = s.buckets(&[0, 100, 200]).unwrap();
+        assert_eq!(buckets[0].by_app, BTreeMap::from([(chrome, 50)]));
+        assert_eq!(buckets[1].by_app, BTreeMap::from([(chrome, 50), (game, 30)]));
+    }
+
+    #[test]
+    fn the_longest_stretch_ends_at_a_break() {
+        let (s, chrome, game) = store_with_apps();
+        assert_eq!(s.longest_stretch(0, 9000, 300).unwrap(), 0);
+        session(&s, chrome, 100, 700); // 600 s, then a short gap that is not a break
+        session(&s, game, 800, 1000); // 200 s, then a break of exactly 300 s
+        session(&s, chrome, 1300, 2000); // 700 s
+        assert_eq!(s.longest_stretch(0, 9000, 300).unwrap(), 800);
+        assert_eq!(s.longest_stretch(650, 9000, 300).unwrap(), 700); // clipped to the range
     }
 
     #[test]

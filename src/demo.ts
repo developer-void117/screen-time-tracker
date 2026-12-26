@@ -8,8 +8,10 @@ const settings: Settings = {
   break_minutes: 120,
   weekly_summary: true,
   theme: "system",
-  paused: false, autostart: true,
-  version: "0.5.1",
+  accent: "violet",
+  paused: false,
+  autostart: true,
+  version: "0.6.0",
 };
 const limits: Record<string, number> = { Games: 120 };
 
@@ -57,9 +59,14 @@ function summary(from: string, days: number): Summary {
   };
   for (let d = 0; d < days; d++) {
     const day = addDays(from, d);
-    const whole: Bucket = { start: hour(day, 0), end: hour(day, 24), by_category: {} };
+    const whole: Bucket = { start: hour(day, 0), end: hour(day, 24), by_category: {}, by_app: {} };
     for (let h = 0; h < 24; h++) {
-      const bucket: Bucket = { start: hour(day, h), end: hour(day, h + 1), by_category: {} };
+      const bucket: Bucket = {
+        start: hour(day, h),
+        end: hour(day, h + 1),
+        by_category: {},
+        by_app: {},
+      };
       const wanted = apps.map((_, i) => used(i, day, h));
       const fit = Math.min(1, 3500 / wanted.reduce((a, b) => a + b, 0));
       apps.forEach((a, i) => {
@@ -67,6 +74,8 @@ function summary(from: string, days: number): Summary {
         seconds[i] += s;
         add(bucket.by_category, a.category, s);
         add(whole.by_category, a.category, s);
+        add(bucket.by_app, String(a.app_id), s);
+        add(whole.by_app, String(a.app_id), s);
       });
       byHour.push(bucket);
     }
@@ -88,6 +97,8 @@ function summary(from: string, days: number): Summary {
       .sort((a, b) => b.seconds - a.seconds),
     by_category,
     buckets: days === 1 ? byHour : byDay,
+    longest_stretch: 6900,
+    day_before: null,
   };
 }
 
@@ -97,8 +108,10 @@ export function install() {
     const args = (payload ?? {}) as Record<string, never>;
     const app = apps.find((a) => a.app_id === args.appId);
     switch (command) {
-      case "day_summary":
-        return summary(args.date ?? today, 1);
+      case "day_summary": {
+        const day = args.date ?? today;
+        return { ...summary(day, 1), day_before: summary(addDays(day, -1), 1).total };
+      }
       case "week_summary":
         return summary(addDays(args.endDate ?? today, -6), 7);
       case "apps":
@@ -131,6 +144,9 @@ export function install() {
       case "set_theme":
         settings.theme = args.theme;
         return;
+      case "set_accent":
+        settings.accent = args.accent;
+        return;
       case "set_paused":
         settings.paused = args.paused;
         return;
@@ -138,13 +154,15 @@ export function install() {
         settings.autostart = args.enabled;
         return;
       case "check_for_update":
-        return "0.6.0";
+        return "0.7.0";
       case "status":
         return {
           tracking: !settings.paused,
+          app_id: 3,
           app: "Hades II",
           category: "Games",
           since: Math.floor(Date.now() / 1000) - 12 * 60,
+          today: 84 * 60,
           viewing: false,
           error: null,
         };

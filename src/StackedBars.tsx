@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { ByCategory } from "./api";
-import { axisTicks, CATEGORIES, duration } from "./format";
+import { AppIcon } from "./AppIcon";
+import type { AppUsage, ByCategory } from "./api";
+import { axisTicks, CATEGORIES, colour, duration } from "./format";
 import { sum } from "./week";
 
 export interface Bar {
@@ -9,6 +10,8 @@ export interface Bar {
   /** Names the bar in the tooltip and the table. */
   title: string;
   values: ByCategory;
+  /** Apps used in this bar, longest first. */
+  apps: AppUsage[];
 }
 
 const HEIGHT = 240;
@@ -16,10 +19,7 @@ const TOP = 22;
 const BOTTOM = 24;
 const LEFT = 76;
 const GAP = 2;
-
-export function colour(category: string): string {
-  return `var(--${category.toLowerCase()})`;
-}
+const TOOLTIP_APPS = 4;
 
 /** Square at the bottom, rounded at the top. */
 function roundedTop(x: number, y: number, w: number, h: number): string {
@@ -53,7 +53,7 @@ export function StackedBars(props: {
   const plot = HEIGHT - TOP - BOTTOM;
   const y = (seconds: number) => TOP + plot * (1 - seconds / top);
   const band = Math.max(0, width - LEFT) / Math.max(1, bars.length);
-  const barWidth = Math.min(24, band * 0.7);
+  const barWidth = Math.min(44, band * 0.62);
 
   function onKeyDown(e: KeyboardEvent) {
     const last = bars.length - 1;
@@ -107,21 +107,28 @@ export function StackedBars(props: {
             let below = 0;
             return (
               <g key={bar.title} className={active === i ? "bar active" : "bar"}>
-                {showTotals && (
-                  <path className="slot" d={roundedTop(x, TOP, barWidth, plot)} />
-                )}
-                {parts.map((c, n) => {
-                  const from = y(below);
-                  below += bar.values[c];
-                  const to = y(below);
-                  // Leave a gap above the segment below, but never hide a small segment.
-                  const height = Math.max(1, from - to - (n > 0 ? GAP : 0));
-                  return n === parts.length - 1 ? (
-                    <path key={c} d={roundedTop(x, to, barWidth, height)} fill={colour(c)} />
-                  ) : (
-                    <rect key={c} x={x} y={to} width={barWidth} height={height} fill={colour(c)} />
-                  );
-                })}
+                {showTotals && <path className="slot" d={roundedTop(x, TOP, barWidth, plot)} />}
+                <g className="grow-up">
+                  {parts.map((c, n) => {
+                    const from = y(below);
+                    below += bar.values[c];
+                    const to = y(below);
+                    // Leave a gap above the segment below, but never hide a small segment.
+                    const height = Math.max(1, from - to - (n > 0 ? GAP : 0));
+                    return n === parts.length - 1 ? (
+                      <path key={c} d={roundedTop(x, to, barWidth, height)} fill={colour(c)} />
+                    ) : (
+                      <rect
+                        key={c}
+                        x={x}
+                        y={to}
+                        width={barWidth}
+                        height={height}
+                        fill={colour(c)}
+                      />
+                    );
+                  })}
+                </g>
                 {showTotals && total > 0 && (
                   <text className="cap" x={x + barWidth / 2} y={y(total) - 6} textAnchor="middle">
                     {duration(total)}
@@ -158,6 +165,18 @@ export function StackedBars(props: {
                   <b>{duration(shown.values[c])}</b> {c}
                 </div>
               ))}
+            <ul className="tooltip-apps">
+              {shown.apps.slice(0, TOOLTIP_APPS).map((a) => (
+                <li key={a.app_id}>
+                  <AppIcon app={a} />
+                  <span>{a.name}</span>
+                  <b>{duration(a.seconds)}</b>
+                </li>
+              ))}
+            </ul>
+            {shown.apps.length > TOOLTIP_APPS && (
+              <div className="tooltip-row">and {shown.apps.length - TOOLTIP_APPS} more</div>
+            )}
           </div>
         )}
       </div>

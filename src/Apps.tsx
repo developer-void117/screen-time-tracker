@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { AppIcon } from "./AppIcon";
 import { api } from "./api";
-import { CATEGORIES, duration, parseLimit } from "./format";
-import { colour } from "./StackedBars";
+import { CATEGORIES, colour, duration, parseLimit } from "./format";
 import { usePolled } from "./usePolled";
 
 /** A daily limit in minutes, saved on Enter or when leaving the field. */

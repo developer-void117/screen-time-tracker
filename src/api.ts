@@ -15,6 +15,8 @@ export interface Bucket {
   start: number;
   end: number;
   by_category: ByCategory;
+  /** Seconds, keyed by app id. */
+  by_app: Record<string, number>;
 }
 
 export interface Summary {
@@ -26,9 +28,14 @@ export interface Summary {
   background: AppUsage[];
   by_category: ByCategory;
   buckets: Bucket[];
+  /** Most time in one go, without a break. */
+  longest_stretch: number;
+  /** The day before; for today only up to the same time of day. Null without any time then. */
+  day_before: number | null;
 }
 
 export type Theme = "system" | "light" | "dark";
+export type Accent = "violet" | "blue" | "green" | "pink";
 
 export interface Settings {
   idle_minutes: number;
@@ -36,6 +43,7 @@ export interface Settings {
   break_minutes: number;
   weekly_summary: boolean;
   theme: Theme;
+  accent: Accent;
   paused: boolean;
   autostart: boolean;
   version: string;
@@ -43,9 +51,12 @@ export interface Settings {
 
 export interface Status {
   tracking: boolean;
+  app_id: number | null;
   app: string | null;
   category: string | null;
   since: number | null;
+  /** Seconds the current app was used today, this time included. */
+  today: number;
   /** The dashboard itself is in front, which is not counted. */
   viewing: boolean;
   error: string | null;
@@ -70,6 +81,7 @@ export const api = {
   setBreakMinutes: (minutes: number) => invoke<void>("set_break_minutes", { minutes }),
   setWeeklySummary: (enabled: boolean) => invoke<void>("set_weekly_summary", { enabled }),
   setTheme: (theme: Theme) => invoke<void>("set_theme", { theme }),
+  setAccent: (accent: Accent) => invoke<void>("set_accent", { accent }),
   setPaused: (paused: boolean) => invoke<void>("set_paused", { paused }),
   setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
   status: () => invoke<Status>("status"),

@@ -9,7 +9,8 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::Shared;
-use crate::days::{day_edges, hour_edges};
+use crate::breaks::BREAK_SECS;
+use crate::days::{day_edges, day_start, hour_edges};
 use crate::store::{AppUsage, Bucket, SessionRow, Store, StoreError};
 
 type Reply<T> = Result<T, String>;
@@ -31,6 +32,11 @@ pub struct Summary {
     background: Vec<AppUsage>,
     by_category: BTreeMap<String, i64>,
     buckets: Vec<Bucket>,
+    /// Most time in one go, without a break.
+    longest_stretch: i64,
+    /// Total of the day before, for today only up to the same time of day. `None` when
+    /// nothing was recorded that day, or when this is not a single day.
+    day_before: Option<i64>,
 }
 
 fn summary(
@@ -46,7 +52,34 @@ fn summary(
     }
     let total = apps.iter().map(|a| a.seconds).sum();
     let background = store.background_by_app(&from.to_string(), &to.to_string())?;
-    Ok(Summary { from, to, total, apps, background, by_category, buckets: store.buckets(edges)? })
+    Ok(Summary {
+        from,
+        to,
+        total,
+        apps,
+        background,
+        by_category,
+        buckets: store.buckets(edges)?,
+        longest_stretch: store.longest_stretch(edges[0], edges[edges.len() - 1], BREAK_SECS)?,
+        day_before: None,
+    })
+}
+
+/// Total of the day `start..end`, but only its first `elapsed` seconds; `None` when the whole
+/// day is empty.
+fn total_so_far(
+    store: &Store,
+    start: i64,
+    end: i64,
+    elapsed: i64,
+) -> Result<Option<i64>, StoreError> {
+    let total = |to| -> Result<i64, StoreError> {
+        Ok(store.usage_by_app(start, to)?.iter().map(|a| a.seconds).sum())
+    };
+    if total(end)? == 0 {
+        return Ok(None);
+    }
+    total(end.min(start + elapsed)).map(Some)
 }
 
 fn today() -> NaiveDate {
@@ -57,7 +90,13 @@ fn today() -> NaiveDate {
 #[tauri::command]
 pub fn day_summary(shared: State<Shared>, date: Option<NaiveDate>) -> Reply<Summary> {
     let date = date.unwrap_or_else(today);
-    summary(&shared.engine().store, date, date, &hour_edges(&Local, date)).map_err(text)
+    let store = &shared.engine().store;
+    let mut day = summary(store, date, date, &hour_edges(&Local, date)).map_err(text)?;
+    let start = day_start(&Local, date);
+    let elapsed = if date == today() { Local::now().timestamp() - start } else { i64::MAX / 2 };
+    let before = day_start(&Local, date - Days::new(1));
+    day.day_before = total_so_far(store, before, start, elapsed).map_err(text)?;
+    Ok(day)
 }
 
 /// Seven days by day, ending on `end_date` (today when not given).
@@ -116,10 +155,15 @@ pub struct Settings {
     weekly_summary: bool,
     /// "system", "light" or "dark".
     theme: String,
+    /// One of `ACCENTS`.
+    accent: String,
     paused: bool,
     autostart: bool,
     version: String,
 }
+
+/// The highlight colours to choose from; App.css has their shades. The first is the default.
+const ACCENTS: [&str; 4] = ["violet", "blue", "green", "pink"];
 
 #[tauri::command]
 pub fn get_settings(app: AppHandle, shared: State<Shared>) -> Reply<Settings> {
@@ -131,6 +175,7 @@ pub fn get_settings(app: AppHandle, shared: State<Shared>) -> Reply<Settings> {
         break_minutes: engine.break_minutes(),
         weekly_summary: engine.weekly_summary().map_err(text)?,
         theme: engine.store.setting("theme").map_err(text)?.unwrap_or("system".into()),
+        accent: engine.store.setting("accent").map_err(text)?.unwrap_or(ACCENTS[0].into()),
         paused: engine.paused(),
         autostart,
         version,
@@ -166,7 +211,17 @@ pub fn set_theme(window: WebviewWindow, shared: State<Shared>, theme: String) ->
         return Err(format!("unknown theme: {theme}"));
     }
     shared.engine().store.set_setting("theme", &theme).map_err(text)?;
-    window.set_theme(crate::theme(&theme)).map_err(text)
+    window.set_theme(crate::theme(&theme)).map_err(text)?;
+    crate::colour_title_bar(&window.as_ref().window());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_accent(shared: State<Shared>, accent: String) -> Reply<()> {
+    if !ACCENTS.contains(&accent.as_str()) {
+        return Err(format!("unknown colour: {accent}"));
+    }
+    shared.engine().store.set_setting("accent", &accent).map_err(text)
 }
 
 #[tauri::command]
@@ -183,9 +238,12 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Reply<()> {
 #[derive(Debug, Serialize)]
 pub struct Status {
     tracking: bool,
+    app_id: Option<i64>,
     app: Option<String>,
     category: Option<String>,
     since: Option<i64>,
+    /// Seconds the current app was used today, this time included.
+    today: i64,
     /// The dashboard itself is in front, which is not counted.
     viewing: bool,
     /// Why time is not being saved right now, if something is wrong.
@@ -196,7 +254,12 @@ pub struct Status {
 pub fn status(shared: State<Shared>) -> Status {
     let engine = shared.engine();
     let now = engine.now();
+    let edges = day_edges(&Local, today(), 1);
+    let used = engine.store.usage_by_app(edges[0], edges[1]).unwrap_or_default();
+    let app_id = now.as_ref().map(|n| n.app_id);
     Status {
+        app_id,
+        today: used.iter().find(|a| Some(a.app_id) == app_id).map_or(0, |a| a.seconds),
         tracking: !engine.paused(),
         viewing: engine.own_window(),
         since: now.as_ref().map(|n| n.since),
@@ -296,6 +359,18 @@ mod tests {
         let line = text.lines().nth(1).unwrap();
         assert!(line.starts_with("\"Say \"\"hi\"\", app\",hi.exe,Other,"));
         assert!(line.ends_with(",60"));
+    }
+
+    #[test]
+    fn the_day_before_counts_up_to_the_same_time() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(total_so_far(&store, 0, 1000, 500).unwrap(), None);
+        let id = store.add_app("a.exe", "a.exe", "a.exe", "A", 0).unwrap();
+        let session = store.start_session(id, 400).unwrap();
+        store.set_session_end(session, 700).unwrap();
+        assert_eq!(total_so_far(&store, 0, 1000, 100).unwrap(), Some(0));
+        assert_eq!(total_so_far(&store, 0, 1000, 500).unwrap(), Some(100));
+        assert_eq!(total_so_far(&store, 0, 1000, i64::MAX / 2).unwrap(), Some(300));
     }
 
     #[test]
