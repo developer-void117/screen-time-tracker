@@ -3,7 +3,7 @@ import type { AppUsage, Bucket, ByCategory, Settings, Summary } from "./api";
 import { addDays, isoDate } from "./format";
 
 /** Made-up apps and times for working on the dashboard in a browser. Never in a release. */
-const settings: Settings = { idle_minutes: 5, paused: false, autostart: true };
+const settings: Settings = { idle_minutes: 5, paused: false, autostart: true, version: "0.2.0" };
 const limits: Record<string, number> = { Games: 120 };
 
 // [name, exe, category, limit, first hour, last hour, share of each hour]
@@ -115,6 +115,8 @@ export function install() {
       case "set_autostart":
         settings.autostart = args.enabled;
         return;
+      case "check_for_update":
+        return "0.3.0";
       case "status":
         return {
           tracking: !settings.paused,

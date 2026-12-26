@@ -30,6 +30,7 @@ export interface Settings {
   idle_minutes: number;
   paused: boolean;
   autostart: boolean;
+  version: string;
 }
 
 export interface Status {
@@ -60,4 +61,7 @@ export const api = {
   exportCsv: (path: string, from: string, to: string) =>
     invoke<number>("export_csv", { path, from, to }),
   clearHistory: () => invoke<void>("clear_history"),
+  /** The newer version, or null when this is the latest. */
+  checkForUpdate: () => invoke<string | null>("check_for_update"),
+  installUpdate: () => invoke<void>("install_update"),
 };

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type AppUsage, type Summary } from "./api";
 import { addDays, CATEGORIES, clock, dayLabel, duration, isoDate } from "./format";
+import { Icon } from "./icons";
 import { colour, StackedBars, type Bar } from "./StackedBars";
 import { usePolled } from "./usePolled";
 import { averagePerDay, comparison } from "./week";
@@ -15,7 +16,13 @@ function AppList({ apps, showLimits }: { apps: AppUsage[]; showLimits: boolean }
       <ol className="apps">
         {(all ? apps : apps.slice(0, FIRST_APPS)).map((a) => (
           <li key={a.app_id}>
-            <span className="swatch" style={{ background: colour(a.category) }} />
+            <span
+              className="avatar"
+              aria-hidden="true"
+              style={{ background: `color-mix(in srgb, ${colour(a.category)} 28%, var(--surface))` }}
+            >
+              {[...a.name][0]?.toUpperCase()}
+            </span>
             <div className="app-name">
               {a.name}
               <span className="muted">
@@ -48,19 +55,31 @@ function AppList({ apps, showLimits }: { apps: AppUsage[]; showLimits: boolean }
   );
 }
 
-function CategoryTotals({ summary }: { summary: Summary }) {
+/** Each category's share of the time, as one bar and in words. */
+function CategoryShares({ summary }: { summary: Summary }) {
   const used = CATEGORIES.filter((c) => (summary.by_category[c] ?? 0) > 0);
   return (
-    <ul className="totals">
-      {used.map((c) => (
-        <li key={c}>
-          <span className="muted">
-            <span className="swatch" style={{ background: colour(c) }} /> {c}
-          </span>
-          <b>{duration(summary.by_category[c])}</b>
-        </li>
-      ))}
-    </ul>
+    <section className="card">
+      <h2>Where your time went</h2>
+      <div className="shares" aria-hidden="true">
+        {used.map((c) => (
+          <span key={c} style={{ flexGrow: summary.by_category[c], background: colour(c) }} />
+        ))}
+      </div>
+      <ul className="totals">
+        {used.map((c) => (
+          <li key={c}>
+            <span className="muted">
+              <span className="swatch" style={{ background: colour(c) }} /> {c}
+            </span>
+            <b>{duration(summary.by_category[c])}</b>
+            <span className="muted">
+              {Math.round((100 * summary.by_category[c]) / summary.total)}%
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -71,23 +90,31 @@ function WeekTiles({ week, before }: { week: Summary; before: Summary }) {
   const top = week.apps[0];
   return (
     <div className="tiles">
-      <section className="card">
-        <h2>Average per day</h2>
+      <section className="card accent">
+        <h2>
+          <Icon name="average" /> Average per day
+        </h2>
         <p className="hero">{duration(average ?? 0)}</p>
         <p>{comparison(average, averagePerDay(before.buckets, now))}</p>
       </section>
       <section className="card">
-        <h2>Most used app</h2>
+        <h2>
+          <Icon name="top" /> Most used app
+        </h2>
         <p className="figure">{top.name}</p>
-        <p>
+        <p className="muted">
           <span className="swatch" style={{ background: colour(top.category) }} />{" "}
           {duration(top.seconds)}, {Math.round((100 * top.seconds) / week.total)}% of your time
         </p>
       </section>
       <section className="card">
-        <h2>Total, 7 days</h2>
+        <h2>
+          <Icon name="total" /> Total, 7 days
+        </h2>
         <p className="figure">{duration(week.total)}</p>
-        <p>{duration(before.total)} the week before</p>
+        <p className="muted">
+          {before.total > 0 ? `${duration(before.total)} the week before` : "Nothing recorded the week before"}
+        </p>
       </section>
     </div>
   );
@@ -152,10 +179,12 @@ export function Usage({ range }: { range: "day" | "week" }) {
       </div>
       {error && <p className="problem">Could not refresh: {error}</p>}
       {range === "day" && (
-        <>
+        <section className="card accent">
+          <h2>
+            <Icon name="Today" /> Total screen time
+          </h2>
           <p className="hero">{duration(data.total)}</p>
-          <p className="muted">Total screen time</p>
-        </>
+        </section>
       )}
       {data.total === 0 ? (
         <section className="card">
@@ -163,11 +192,7 @@ export function Usage({ range }: { range: "day" | "week" }) {
         </section>
       ) : (
         <>
-          {before ? (
-            <WeekTiles week={data} before={before} />
-          ) : (
-            <CategoryTotals summary={data} />
-          )}
+          {before && <WeekTiles week={data} before={before} />}
           <section className="card">
             <h2>{range === "day" ? "By hour" : "Screen time by date"}</h2>
             <StackedBars
@@ -177,6 +202,7 @@ export function Usage({ range }: { range: "day" | "week" }) {
               showTotals={range === "week"}
             />
           </section>
+          <CategoryShares summary={data} />
           <section className="card">
             <h2>Most used apps</h2>
             <AppList apps={data.apps} showLimits={range === "day"} />

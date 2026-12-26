@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Days, Local, NaiveDate};
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_updater::UpdaterExt;
 
 use crate::Shared;
 use crate::days::{day_edges, hour_edges};
@@ -100,13 +101,20 @@ pub struct Settings {
     idle_minutes: u64,
     paused: bool,
     autostart: bool,
+    version: String,
 }
 
 #[tauri::command]
 pub fn get_settings(app: AppHandle, shared: State<Shared>) -> Reply<Settings> {
     let autostart = app.autolaunch().is_enabled().unwrap_or(false);
+    let version = app.package_info().version.to_string();
     let engine = shared.engine();
-    Ok(Settings { idle_minutes: engine.idle_minutes(), paused: engine.paused(), autostart })
+    Ok(Settings {
+        idle_minutes: engine.idle_minutes(),
+        paused: engine.paused(),
+        autostart,
+        version,
+    })
 }
 
 #[tauri::command]
@@ -172,6 +180,25 @@ pub fn export_csv(
 #[tauri::command]
 pub fn clear_history(shared: State<Shared>) -> Reply<()> {
     shared.engine().clear_history().map_err(text)
+}
+
+/// The newer version on GitHub, if there is one. Only runs when the user asks: this and
+/// `install_update` are the app's only use of the internet.
+#[tauri::command]
+pub async fn check_for_update(app: AppHandle) -> Reply<Option<String>> {
+    let update = app.updater().map_err(text)?.check().await.map_err(text)?;
+    Ok(update.map(|u| u.version))
+}
+
+/// Download the newer version, check its signature, install it and restart.
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Reply<()> {
+    let update = app.updater().map_err(text)?.check().await.map_err(text)?;
+    let update = update.ok_or("there is no newer version")?;
+    let setup = update.download(|_, _| {}, || {}).await.map_err(text)?;
+    // The installer ends this process, so save the open session first.
+    app.state::<Shared>().engine().close();
+    update.install(setup).map_err(text)
 }
 
 fn csv(rows: &[SessionRow]) -> String {

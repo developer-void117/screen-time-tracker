@@ -107,6 +107,9 @@ export function StackedBars(props: {
             let below = 0;
             return (
               <g key={bar.title} className={active === i ? "bar active" : "bar"}>
+                {showTotals && (
+                  <path className="slot" d={roundedTop(x, TOP, barWidth, plot)} />
+                )}
                 {parts.map((c, n) => {
                   const from = y(below);
                   below += bar.values[c];

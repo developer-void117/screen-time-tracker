@@ -80,13 +80,21 @@ fn notify(app: &AppHandle, title: &str, body: &str) {
     let _ = app.notification().builder().title(title).body(body).show();
 }
 
-/// One look per second, and a limit check every minute.
+/// One look per second, a limit check every minute and old history deleted once a day.
 fn spawn_tracker(app: AppHandle, shared: Shared) {
     std::thread::spawn(move || {
         let mut input = platform::Input::new();
         let mut watcher = platform::Watcher::default();
         let mut last_limit_check = Instant::now();
+        let mut cleaned_on = None;
         loop {
+            let today = Local::now().date_naive();
+            if cleaned_on != Some(today) {
+                let oldest = days::day_start(&Local, days::first_day_kept(today));
+                if shared.engine().store.delete_before(oldest).is_ok() {
+                    cleaned_on = Some(today);
+                }
+            }
             if !shared.engine().paused() {
                 let seen = watcher.foreground();
                 let idle = input.idle_secs();
@@ -99,7 +107,6 @@ fn spawn_tracker(app: AppHandle, shared: Shared) {
             }
             if last_limit_check.elapsed() >= Duration::from_secs(60) {
                 last_limit_check = Instant::now();
-                let today = Local::now().date_naive();
                 let edges = days::day_edges(&Local, today, 1);
                 let alerts =
                     shared.engine().new_limit_alerts(&today.to_string(), edges[0], edges[1]);
@@ -177,6 +184,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -210,6 +218,8 @@ pub fn run() {
             commands::status,
             commands::export_csv,
             commands::clear_history,
+            commands::check_for_update,
+            commands::install_update,
         ])
         .build(tauri::generate_context!())
         .expect("could not start Screen Time Tracker")

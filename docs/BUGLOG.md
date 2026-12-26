@@ -2,6 +2,26 @@
 
 Newest first.
 
+## BUG-007: Big numbers wrapped and app names were cut off
+
+- **Symptom:** With the new side menu, "8 h 52 min" broke over two lines and the most used app
+  showed as "Visual Studio C...".
+- **Root cause:** The menu made the cards narrower, but the text kept its old size.
+- **Fix:** Smaller text, numbers never wrap, and app names may use two lines.
+- **Regression test:** None automated; checked in screenshots at 1000 px and 640 px wide.
+- **Lesson:** After a layout change, look again at everything inside it.
+
+## BUG-006: The app did not build after adding updates
+
+- **Symptom:** The Rust build stopped.
+- **Error:** `error[E0433]: cannot find \`serde_json\` in the list of imported crates` at
+  `tauri::generate_context!()`.
+- **Root cause:** Tauri turns plugin settings from `tauri.conf.json` into code that uses
+  `serde_json`. No plugin had settings there before the updater.
+- **Fix:** Added `serde_json` as a dependency.
+- **Regression test:** The build itself.
+- **Lesson:** Code made by a macro can need dependencies that our own code never names.
+
 ## BUG-005: The app used 163 MB of memory with its window closed
 
 - **Symptom:** Seven web engine processes kept running while the app only sat in the tray.

@@ -312,6 +312,11 @@ impl Store {
         Ok(())
     }
 
+    /// Delete sessions that ended by `cutoff`. Apps stay, with their categories and limits.
+    pub fn delete_before(&self, cutoff: i64) -> Result<usize> {
+        Ok(self.conn.execute("DELETE FROM sessions WHERE end <= ?1", [cutoff])?)
+    }
+
     /// Delete every session and app, with the apps' own categories and limits. Category
     /// limits and settings stay.
     pub fn clear_history(&self) -> Result<()> {
@@ -431,6 +436,21 @@ mod tests {
         s.clear_history().unwrap();
         assert!(s.all_apps(0, 100).unwrap().is_empty());
         assert_eq!(s.setting("idle_minutes").unwrap().as_deref(), Some("3"));
+    }
+
+    #[test]
+    fn old_sessions_are_deleted_but_apps_stay() {
+        let (s, chrome, game) = store_with_apps();
+        session(&s, chrome, 0, 100);
+        session(&s, game, 90, 110); // spans the cutoff
+        session(&s, chrome, 200, 300);
+        s.set_app_limit(chrome, Some(30)).unwrap();
+        assert_eq!(s.delete_before(100).unwrap(), 1);
+        let left: Vec<_> = s.sessions(0, 1000).unwrap().iter().map(|r| r.start).collect();
+        assert_eq!(left, [90, 200]);
+        let apps = s.all_apps(0, 1000).unwrap();
+        assert_eq!(apps.iter().find(|a| a.app_id == chrome).unwrap().limit_minutes, Some(30));
+        assert_eq!(s.delete_before(100).unwrap(), 0);
     }
 
     #[test]

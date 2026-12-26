@@ -1,6 +1,14 @@
 //! Local-day and hour edges as unix seconds, right on days when the clocks change.
 
-use chrono::{DateTime, Days, Duration, NaiveDate, NaiveTime, TimeZone};
+use chrono::{DateTime, Days, Duration, Months, NaiveDate, NaiveTime, TimeZone};
+
+/// History older than this is deleted.
+const MONTHS_KEPT: u32 = 2;
+
+/// The oldest day whose history is kept.
+pub fn first_day_kept(today: NaiveDate) -> NaiveDate {
+    today - Months::new(MONTHS_KEPT)
+}
 
 /// First moment of a local day. Where the clocks skip midnight, the first time that exists.
 pub fn day_start<Tz: TimeZone>(tz: &Tz, date: NaiveDate) -> i64 {
@@ -38,6 +46,13 @@ mod tests {
 
     fn day(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn two_months_of_history_are_kept() {
+        assert_eq!(first_day_kept(day(2026, 12, 26)), day(2026, 10, 26));
+        assert_eq!(first_day_kept(day(2027, 1, 15)), day(2026, 11, 15));
+        assert_eq!(first_day_kept(day(2027, 4, 30)), day(2027, 2, 28)); // no 30 February
     }
 
     #[test]

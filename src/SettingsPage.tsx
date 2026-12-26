@@ -2,6 +2,7 @@ import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { api } from "./api";
 import { addDays, isoDate } from "./format";
+import { Updates } from "./Updates";
 import { usePolled } from "./usePolled";
 
 export function SettingsPage({ onChange }: { onChange: () => void }) {
@@ -54,9 +55,11 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
   return (
     <>
       <h1>Settings</h1>
-      <p className={message?.bad ? "problem" : "message"} role="status">
-        {message?.text ?? error}
-      </p>
+      <div role="status">
+        {(message || error) && (
+          <p className={message && !message.bad ? "message" : "problem"}>{message?.text ?? error}</p>
+        )}
+      </div>
       <section className="card">
         <h2>Tracking</h2>
         <label className="setting">
@@ -118,7 +121,8 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
         <h2>Your data</h2>
         <p className="muted">
           Only app names, file locations and times are saved, and only on this PC. Window titles,
-          keys and screen contents are never read.
+          keys and screen contents are never read. History older than 2 months is deleted
+          automatically; export it first if you want to keep it.
         </p>
         <div className="setting">
           <span className="dates">
@@ -164,6 +168,7 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
           )}
         </div>
       </section>
+      <Updates version={data.version} />
     </>
   );
 }

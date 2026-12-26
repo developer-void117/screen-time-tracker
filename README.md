@@ -8,14 +8,15 @@ clock, and everything it records stays on your PC.
 - **Today**: the same day hour by hour, with every app you used
 - **Apps**: put each app in a category and set daily limits, for an app or a whole category
 - **One reminder** when you reach a limit. Nothing is ever blocked
+- **Updates** when you ask for them, with one button
 - **Pause, export to a spreadsheet, or clear your history** whenever you like
 
-![Dashboard: daily average, most used app and screen time by date](docs/screenshots/dashboard-light.png)
+![Dashboard: daily average, most used app and screen time by date](docs/screenshots/dashboard-dark.png)
 
 <details>
 <summary>More screenshots</summary>
 
-![Dashboard, dark](docs/screenshots/dashboard-dark.png)
+![Dashboard, light](docs/screenshots/dashboard-light.png)
 ![Today](docs/screenshots/today-light.png)
 ![Apps](docs/screenshots/apps-light.png)
 ![Settings](docs/screenshots/settings-dark.png)
@@ -33,6 +34,9 @@ The screenshots show made-up sample data.
 
 Closing the window keeps the app running next to the clock. Right-click its icon to pause or
 quit. To start it with Windows, turn that on in Settings.
+
+To update, press **Check for updates** in Settings. Version 0.1.0 does not have that button
+yet, so install the newer version over it once; your history is kept.
 
 ## Games and anti-cheat
 
@@ -58,8 +62,11 @@ behave. All the code that talks to Windows is in one file you can check:
 ## Privacy
 
 The app saves app names, file locations, start and end times, and your settings. They go in
-one file, `%APPDATA%\dev.screentime.tracker\tracker.sqlite3`. There is no account, and the
-app sends nothing over the internet. The setup program may download Microsoft's WebView2,
+one file, `%APPDATA%\dev.screentime.tracker\tracker.sqlite3`. History older than 2 months is
+deleted automatically, so export it first if you want to keep it. There is no account.
+
+The app goes online only when you press **Check for updates** in Settings. It then asks GitHub
+for the newest version and sends nothing about you or your usage. The setup program may download Microsoft's WebView2,
 which shows the window, if your PC does not have it.
 
 ## How it decides what counts
@@ -132,5 +139,8 @@ cd src-tauri
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
-Pushing a tag such as `v0.1.0` builds the installer and publishes a release.
+To release, raise the version in `package.json`, `src-tauri/Cargo.toml` and
+`src-tauri/tauri.conf.json`, then push a tag such as `v0.2.0`. GitHub builds, signs and
+publishes the installer. Installed copies only accept updates signed with the private key
+stored in the `TAURI_SIGNING_PRIVATE_KEY` repository secret.
 Bugs found so far, with their causes and fixes, are in [docs/BUGLOG.md](docs/BUGLOG.md).
