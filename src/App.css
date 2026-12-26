@@ -12,6 +12,7 @@
   --hero-from: #5b3fd6;
   --hero-to: #2f62d0;
   --danger: #b3261e;
+  --warning: #b96a00;
   --shadow: 0 1px 2px rgb(23 26 43 / 0.05), 0 6px 20px rgb(23 26 43 / 0.05);
   /* Checked for colour blindness in this order, in both modes. */
   --games: #7c5cf0;
@@ -40,6 +41,7 @@
     --slot: #1d2136;
     --accent: #a18bff;
     --danger: #ff8a80;
+    --warning: #ffb547;
     --shadow: none;
     --games: #8b6cf6;
     --work: #eb7632;
@@ -351,6 +353,20 @@ button:disabled {
   color: var(--danger);
   border-color: var(--danger);
 }
+/* Looks like the text around it; the whole row of a list opens it. */
+.link {
+  padding: 0;
+  font-weight: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.link:not(:disabled):hover {
+  text-decoration: underline;
+  background: none;
+}
 .tab {
   display: flex;
   align-items: center;
@@ -456,6 +472,14 @@ input[aria-invalid="true"] {
 }
 .hit {
   fill: transparent;
+}
+.opens {
+  cursor: pointer;
+}
+.tooltip-hint {
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: 12px;
 }
 .slot {
   fill: var(--slot);
@@ -583,11 +607,20 @@ td.number {
   container-type: inline-size;
 }
 .apps li {
+  position: relative;
   display: grid;
   grid-template-columns: 38px minmax(120px, 2fr) 3fr 100px;
   align-items: center;
   gap: 4px 12px;
   padding: 7px 0;
+}
+.apps li:hover .link {
+  text-decoration: underline;
+}
+.apps .link::after {
+  position: absolute;
+  inset: 0;
+  content: "";
 }
 /* In a narrow card the bar goes below the name. */
 @container (max-width: 560px) {
@@ -634,6 +667,123 @@ td.number {
   height: 8px;
   min-width: 4px;
   border-radius: 4px;
+}
+
+.limits,
+.hidden-apps {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.limits li {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 12px;
+}
+.limits .avatar {
+  grid-row: span 2;
+}
+.limits .track {
+  grid-column: 2 / -1;
+}
+.limits span.avatar:has(.swatch) {
+  background: var(--slot);
+}
+.track .fine {
+  background: var(--accent);
+}
+.track .near {
+  background: var(--warning);
+}
+.track .reached {
+  background: var(--danger);
+}
+.limit-state {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.limit-state.near,
+.limit-state.reached {
+  color: var(--ink);
+  font-weight: 600;
+}
+.limit-state.reached::before {
+  content: "⚠ ";
+}
+.hidden-apps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.hidden-apps button:last-child {
+  margin-left: auto;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.timeline {
+  position: relative;
+}
+.strip {
+  position: relative;
+  overflow: hidden;
+  height: 44px;
+  background: var(--slot);
+  border-radius: 10px;
+}
+.segment {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  min-width: 2px;
+  /* A thin line between two apps of the same colour. */
+  box-shadow: inset -1px 0 var(--surface);
+}
+.segment.active {
+  filter: brightness(1.15);
+}
+.chip {
+  padding: 3px;
+  background: var(--surface);
+  border-radius: 8px;
+}
+.chip .avatar,
+.tooltip-app .avatar {
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+.tooltip-app {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+.timeline .tooltip {
+  top: 50px;
+}
+.hours {
+  position: relative;
+  height: 24px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.hours span {
+  position: absolute;
+  top: 6px;
+}
+.tall {
+  overflow-y: auto;
+  max-height: 320px;
 }
 
 .limit {
@@ -738,6 +888,7 @@ fieldset legend {
     animation: appear 0.6s ease-in;
   }
   .shares,
+  .strip,
   .track div {
     transform-origin: left;
     animation: grow-right 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);

@@ -8,8 +8,12 @@ clock, and everything it records stays on your PC.
 - **Real app icons** next to every name
 - **Today**: the day hour by hour, compared with yesterday, with your longest stretch without a
   break. Point at a bar to see the apps behind it
-- **Apps**: put each app in a category and set daily limits, for an app or a whole category
-- **One reminder** when you reach a limit. Nothing is ever blocked
+- **Your day**: a strip that shows which app you used when
+- **A page for each app**: time per day, longest session and when you usually use it. Click
+  any app to open it
+- **Apps**: search, sort, hide the ones you do not care about, put each app in a category and set daily limits, for an app or a whole category
+- **Limits**: see how much is left, and get one reminder when you reach one. Nothing is ever
+  blocked
 - **Break reminder** after 2 hours without a break; choose another time or turn it off
 - **Weekly summary** in one notification when a new week starts
 - **Background time**: how long apps were open behind the one you used, kept apart from your

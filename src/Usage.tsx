@@ -1,16 +1,19 @@
 import { useState } from "react";
 import { AppIcon } from "./AppIcon";
+import { AppLink } from "./AppLink";
 import { api, type AppUsage, type Bucket, type Summary } from "./api";
 import { addDays, CATEGORIES, clock, colour, dayLabel, duration, isoDate, share } from "./format";
 import { Icon } from "./icons";
 import { CountUp } from "./CountUp";
+import { Limits } from "./Limits";
 import { StackedBars, type Bar } from "./StackedBars";
+import { Timeline } from "./Timeline";
 import { usePolled } from "./usePolled";
 import { activeHours, averagePerDay, comparison, difference } from "./week";
 
 const FIRST_APPS = 8;
 
-function AppList({ apps, showLimits }: { apps: AppUsage[]; showLimits: boolean }) {
+function AppList({ apps }: { apps: AppUsage[] }) {
   const [all, setAll] = useState(false);
   const longest = apps[0]?.seconds ?? 1;
   return (
@@ -20,15 +23,8 @@ function AppList({ apps, showLimits }: { apps: AppUsage[]; showLimits: boolean }
           <li key={a.app_id}>
             <AppIcon app={a} />
             <div className="app-name">
-              {a.name}
-              <span className="muted">
-                {a.category}
-                {showLimits &&
-                  a.limit_minutes !== null &&
-                  (a.seconds >= a.limit_minutes * 60
-                    ? ` · limit of ${duration(a.limit_minutes * 60)} reached`
-                    : ` · limit ${duration(a.limit_minutes * 60)}`)}
-              </span>
+              <AppLink app={a} />
+              <span className="muted">{a.category}</span>
             </div>
             <div className="track">
               <div
@@ -99,7 +95,7 @@ function WeekTiles({ week, before }: { week: Summary; before: Summary }) {
         </h2>
         <p className="figure with-icon">
           <AppIcon app={top} />
-          {top.name}
+          <AppLink app={top} />
         </p>
         <p className="muted">
           <span className="swatch" style={{ background: colour(top.category) }} />{" "}
@@ -148,7 +144,7 @@ function DayBanner({ day, today }: { day: Summary; today: boolean }) {
             </h2>
             <p className="figure with-icon">
               <AppIcon app={top} />
-              {top.name}
+              <AppLink app={top} />
             </p>
             <p>
               {duration(top.seconds)}, {share(top.seconds, day.total)} of your time
@@ -176,13 +172,25 @@ function appsIn(bucket: Bucket, apps: AppUsage[]): AppUsage[] {
 }
 
 /** The Dashboard page (seven days by date) and the Today page (one day by hour). */
-export function Usage({ range }: { range: "day" | "week" }) {
-  // The last day shown; null follows today, also past midnight.
-  const [end, setEnd] = useState<string | null>(null);
+export function Usage(props: {
+  range: "day" | "week";
+  /** The last day shown; null follows today, also past midnight. */
+  end: string | null;
+  setEnd: (end: string | null) => void;
+  openDay: (date: string) => void;
+}) {
+  const { range, end, setEnd, openDay } = props;
   const { data: loaded, error } = usePolled(async () => {
-    if (range === "day") return { data: await api.day(end), before: null };
+    if (range === "day") {
+      const [data, apps, categories] = await Promise.all([
+        api.day(end),
+        api.apps(),
+        api.categoryLimits(),
+      ]);
+      return { data, before: null, limits: { apps, categories } };
+    }
     const data = await api.week(end);
-    return { data, before: await api.week(addDays(data.from, -1)) };
+    return { data, before: await api.week(addDays(data.from, -1)), limits: null };
   }, end ?? "");
   const step = range === "day" ? 1 : 7;
 
@@ -193,7 +201,7 @@ export function Usage({ range }: { range: "day" | "week" }) {
   }
 
   if (!loaded) return <p className="muted">{error ? `Could not load: ${error}` : "Loading…"}</p>;
-  const { data, before } = loaded;
+  const { data, before, limits } = loaded;
 
   const [first, last] = range === "day" ? activeHours(data.buckets) : [0, data.buckets.length];
   const bars: Bar[] = data.buckets.slice(first, last).map((b, i) => {
@@ -251,10 +259,23 @@ export function Usage({ range }: { range: "day" | "week" }) {
               name={range === "day" ? "Screen time by hour" : "Screen time by day"}
               unit={range === "day" ? "Time" : "Day"}
               showTotals={range === "week"}
+              open={range === "week" ? (i) => openDay(addDays(data.from, i)) : undefined}
             />
           </section>
+          {range === "day" && (
+            <section className="card">
+              <h2>Your day</h2>
+              <Timeline
+                segments={data.timeline}
+                apps={data.apps}
+                from={data.buckets[first].start}
+                to={data.buckets[last - 1].end}
+              />
+            </section>
+          )}
           <div className="columns">
             <div>
+              {limits && <Limits day={data} {...limits} />}
               <CategoryShares summary={data} />
               {data.background.length > 0 && (
                 <section className="card">
@@ -262,13 +283,13 @@ export function Usage({ range }: { range: "day" | "week" }) {
                   <p className="muted note">
                     Running while you used another app. Not part of your screen time.
                   </p>
-                  <AppList apps={data.background} showLimits={false} />
+                  <AppList apps={data.background} />
                 </section>
               )}
             </div>
             <section className="card">
               <h2>Most used apps</h2>
-              <AppList apps={data.apps} showLimits={range === "day"} />
+              <AppList apps={data.apps} />
             </section>
           </div>
         </>

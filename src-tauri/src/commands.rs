@@ -10,8 +10,8 @@ use tauri_plugin_updater::UpdaterExt;
 
 use crate::Shared;
 use crate::breaks::BREAK_SECS;
-use crate::days::{day_edges, day_start, hour_edges};
-use crate::store::{AppUsage, Bucket, SessionRow, Store, StoreError};
+use crate::days::{by_hour_of_day, day_edges, day_start, hour_edges};
+use crate::store::{AppUsage, Bucket, Segment, SessionRow, Store, StoreError, longest};
 
 type Reply<T> = Result<T, String>;
 
@@ -37,6 +37,8 @@ pub struct Summary {
     /// Total of the day before, for today only up to the same time of day. `None` when
     /// nothing was recorded that day, or when this is not a single day.
     day_before: Option<i64>,
+    /// Which app was in front when; empty when this is not a single day.
+    timeline: Vec<Segment>,
 }
 
 fn summary(
@@ -62,6 +64,7 @@ fn summary(
         buckets: store.buckets(edges)?,
         longest_stretch: store.longest_stretch(edges[0], edges[edges.len() - 1], BREAK_SECS)?,
         day_before: None,
+        timeline: Vec::new(),
     })
 }
 
@@ -96,6 +99,7 @@ pub fn day_summary(shared: State<Shared>, date: Option<NaiveDate>) -> Reply<Summ
     let elapsed = if date == today() { Local::now().timestamp() - start } else { i64::MAX / 2 };
     let before = day_start(&Local, date - Days::new(1));
     day.day_before = total_so_far(store, before, start, elapsed).map_err(text)?;
+    day.timeline = store.timeline(start, day_start(&Local, date + Days::new(1))).map_err(text)?;
     Ok(day)
 }
 
@@ -112,6 +116,46 @@ pub fn week_summary(shared: State<Shared>, end_date: Option<NaiveDate>) -> Reply
 pub fn apps(shared: State<Shared>) -> Reply<Vec<AppUsage>> {
     let edges = day_edges(&Local, today() - Days::new(6), 7);
     shared.engine().store.all_apps(edges[0], edges[7]).map_err(text)
+}
+
+/// Days shown on an app's own page.
+const APP_DAYS: u64 = 30;
+
+/// One app over the last `APP_DAYS` days.
+#[derive(Debug, Serialize)]
+pub struct AppDetails {
+    app: AppUsage,
+    /// First day of `days`.
+    from: NaiveDate,
+    /// Seconds on each day, the last one today.
+    days: Vec<i64>,
+    /// Seconds in each hour of the day, all days together.
+    hours: [i64; 24],
+    longest_session: i64,
+}
+
+#[tauri::command]
+pub fn app_details(shared: State<Shared>, app_id: i64) -> Reply<AppDetails> {
+    let from = today() - Days::new(APP_DAYS - 1);
+    let edges = day_edges(&Local, from, APP_DAYS);
+    let (first, last) = (edges[0], edges[edges.len() - 1]);
+    let store = &shared.engine().store;
+    let app = store.all_apps(first, last).map_err(text)?;
+    let app = app.into_iter().find(|a| a.app_id == app_id).ok_or("this app is not known")?;
+    let spans = store.app_spans(app_id, first, last).map_err(text)?;
+    let on = |day: &[i64]| spans.iter().map(|s| (s.1.min(day[1]) - s.0.max(day[0])).max(0)).sum();
+    Ok(AppDetails {
+        app,
+        from,
+        days: edges.windows(2).map(on).collect(),
+        hours: by_hour_of_day(&Local, &spans),
+        longest_session: longest(&spans, BREAK_SECS),
+    })
+}
+
+#[tauri::command]
+pub fn set_app_hidden(shared: State<Shared>, app_id: i64, hidden: bool) -> Reply<()> {
+    shared.engine().store.set_hidden(app_id, hidden).map_err(text)
 }
 
 /// An app's icon as raw RGBA pixels (`ICON_SIZE` squared), or nothing if it has none.
@@ -255,11 +299,11 @@ pub fn status(shared: State<Shared>) -> Status {
     let engine = shared.engine();
     let now = engine.now();
     let edges = day_edges(&Local, today(), 1);
-    let used = engine.store.usage_by_app(edges[0], edges[1]).unwrap_or_default();
     let app_id = now.as_ref().map(|n| n.app_id);
+    let spans = app_id.and_then(|id| engine.store.app_spans(id, edges[0], edges[1]).ok());
     Status {
         app_id,
-        today: used.iter().find(|a| Some(a.app_id) == app_id).map_or(0, |a| a.seconds),
+        today: spans.unwrap_or_default().iter().map(|s| s.1 - s.0).sum(),
         tracking: !engine.paused(),
         viewing: engine.own_window(),
         since: now.as_ref().map(|n| n.since),

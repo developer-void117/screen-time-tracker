@@ -28,6 +28,21 @@ export function share(part: number, whole: number): string {
   return percent === 0 && part > 0 ? "under 1%" : `${percent}%`;
 }
 
+/** Where a daily limit stands. "near" starts at 80%. */
+export function limitProgress(
+  used: number,
+  limit: number,
+): { level: "fine" | "near" | "reached"; text: string } {
+  if (used >= limit) {
+    const over = used - limit;
+    return {
+      level: "reached",
+      text: over < 60 ? "Limit reached" : `${duration(over)} over the limit`,
+    };
+  }
+  return { level: used >= 0.8 * limit ? "near" : "fine", text: `${duration(limit - used)} left` };
+}
+
 /** Evenly spaced axis values from 0 to just past `max` seconds, at most 5 of them. */
 export function axisTicks(max: number): number[] {
   const steps = [1, 5, 15, 30, 60, 120, 180, 240, 360].map((m) => m * 60);

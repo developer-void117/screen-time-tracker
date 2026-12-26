@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { addDays, axisTicks, clock, dayLabel, duration, isoDate, parseLimit, share } from "./format";
+import {
+  addDays,
+  axisTicks,
+  clock,
+  dayLabel,
+  duration,
+  isoDate,
+  parseLimit,
+  share,
+  limitProgress,
+} from "./format";
 
 describe("duration", () => {
   it("uses hours and whole minutes", () => {
@@ -57,5 +67,16 @@ describe("dates", () => {
     expect(isoDate(at)).toBe("2026-01-05");
     expect(clock(at.getTime() / 1000)).toBe("09:07");
     expect(dayLabel("2026-12-26")).toBe("Sat 26 Dec");
+  });
+});
+
+describe("limitProgress", () => {
+  it("says how much is left, and warns from 80%", () => {
+    expect(limitProgress(600, 3600)).toEqual({ level: "fine", text: "50 min left" });
+    expect(limitProgress(2880, 3600)).toEqual({ level: "near", text: "12 min left" });
+  });
+  it("says when the limit is reached and by how much it is passed", () => {
+    expect(limitProgress(3600, 3600)).toEqual({ level: "reached", text: "Limit reached" });
+    expect(limitProgress(4200, 3600)).toEqual({ level: "reached", text: "10 min over the limit" });
   });
 });

@@ -1,6 +1,8 @@
 //! Local-day and hour edges as unix seconds, right on days when the clocks change.
 
-use chrono::{DateTime, Datelike, Days, Duration, Months, NaiveDate, NaiveTime, TimeZone};
+use chrono::{
+    DateTime, Datelike, Days, Duration, Months, NaiveDate, NaiveTime, TimeZone, Timelike,
+};
 
 /// History older than this is deleted.
 const MONTHS_KEPT: u32 = 2;
@@ -44,6 +46,22 @@ pub fn date_at<Tz: TimeZone>(tz: &Tz, at: i64) -> NaiveDate {
     DateTime::from_timestamp(at, 0).unwrap_or_default().with_timezone(tz).date_naive()
 }
 
+/// Seconds of `spans` (start and end) in each hour of the local clock, all days together.
+pub fn by_hour_of_day<Tz: TimeZone>(tz: &Tz, spans: &[(i64, i64)]) -> [i64; 24] {
+    let mut hours = [0; 24];
+    for &(start, end) in spans {
+        let mut at = start;
+        while at < end {
+            let local = DateTime::from_timestamp(at, 0).unwrap_or_default().with_timezone(tz);
+            let left_in_hour = 3600 - i64::from(local.minute() * 60 + local.second());
+            let next = end.min(at + left_in_hour);
+            hours[local.hour() as usize] += next - at;
+            at = next;
+        }
+    }
+    hours
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,6 +69,16 @@ mod tests {
 
     fn day(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn time_is_split_over_the_hours_of_the_local_clock() {
+        // India is 5 h 30 min ahead, so its hours start halfway through UTC hours.
+        let tz: Tz = "Asia/Kolkata".parse().unwrap();
+        let nine = day_start(&tz, day(2026, 12, 26)) + 9 * 3600;
+        let hours = by_hour_of_day(&tz, &[(nine - 600, nine + 4000), (nine + 86400, nine + 86460)]);
+        assert_eq!((hours[8], hours[9], hours[10]), (600, 3660, 400));
+        assert_eq!(hours.iter().sum::<i64>(), 4660);
     }
 
     #[test]

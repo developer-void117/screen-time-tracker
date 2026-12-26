@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AppIcon } from "./AppIcon";
-import { api } from "./api";
+import { AppLink } from "./AppLink";
+import { api, type AppUsage } from "./api";
 import { CATEGORIES, colour, duration, parseLimit } from "./format";
 import { usePolled } from "./usePolled";
 
@@ -51,15 +52,31 @@ function LimitInput(props: {
   );
 }
 
+const SORTS = {
+  "Most used": (a: AppUsage, b: AppUsage) => b.seconds - a.seconds || byName(a, b),
+  Name: byName,
+  Category: (a: AppUsage, b: AppUsage) =>
+    order(a.category) - order(b.category) || b.seconds - a.seconds || byName(a, b),
+};
+type Sort = keyof typeof SORTS;
+
+function byName(a: AppUsage, b: AppUsage): number {
+  return a.name.localeCompare(b.name);
+}
+function order(category: string): number {
+  return (CATEGORIES as readonly string[]).indexOf(category);
+}
+
 export function Apps() {
   const apps = usePolled(api.apps);
   const limits = usePolled(api.categoryLimits);
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<Sort>("Most used");
   const [problem, setProblem] = useState<string | null>(null);
 
-  async function setCategory(appId: number, category: string) {
+  async function change(action: Promise<void>) {
     try {
-      await api.setAppCategory(appId, category);
+      await action;
       setProblem(null);
     } catch (e) {
       setProblem(String(e));
@@ -69,7 +86,11 @@ export function Apps() {
 
   const error = problem ?? apps.error ?? limits.error;
   const wanted = search.trim().toLowerCase();
-  const shown = apps.data?.filter((a) => `${a.name} ${a.exe}`.toLowerCase().includes(wanted));
+  const found = apps.data
+    ?.filter((a) => `${a.name} ${a.exe}`.toLowerCase().includes(wanted))
+    .sort(SORTS[sort]);
+  const shown = found?.filter((a) => !a.hidden);
+  const hidden = apps.data?.filter((a) => a.hidden).sort(byName) ?? [];
 
   return (
     <>
@@ -103,13 +124,23 @@ export function Apps() {
       <section className="card">
         <div className="heading">
           <h2>All apps</h2>
-          <input
-            type="search"
-            placeholder="Search apps"
-            aria-label="Search apps"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          <div className="tools">
+            <label>
+              <span className="muted">Sort by</span>{" "}
+              <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+                {Object.keys(SORTS).map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+            <input
+              type="search"
+              placeholder="Search apps"
+              aria-label="Search apps"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
         </div>
         {shown?.length === 0 ? (
           <p className="muted">{wanted ? "No app matches." : "No apps recorded yet."}</p>
@@ -122,6 +153,7 @@ export function Apps() {
                   <th className="number">Last 7 days</th>
                   <th>Category</th>
                   <th>Daily limit</th>
+                  <th aria-label="Hide" />
                 </tr>
               </thead>
               <tbody>
@@ -131,7 +163,7 @@ export function Apps() {
                       <div className="with-icon">
                         <AppIcon app={a} />
                         <div>
-                          {a.name}
+                          <AppLink app={a} />
                           <span className="muted exe">{a.exe}</span>
                         </div>
                       </div>
@@ -142,7 +174,7 @@ export function Apps() {
                       <select
                         aria-label={`Category of ${a.name}`}
                         value={a.category}
-                        onChange={(e) => void setCategory(a.app_id, e.target.value)}
+                        onChange={(e) => void change(api.setAppCategory(a.app_id, e.target.value))}
                       >
                         {CATEGORIES.map((c) => (
                           <option key={c}>{c}</option>
@@ -159,6 +191,14 @@ export function Apps() {
                         }}
                       />
                     </td>
+                    <td>
+                      <button
+                        aria-label={`Hide ${a.name}`}
+                        onClick={() => void change(api.setAppHidden(a.app_id, true))}
+                      >
+                        Hide
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -166,6 +206,29 @@ export function Apps() {
           </div>
         )}
       </section>
+      {hidden.length > 0 && (
+        <section className="card">
+          <h2>Hidden apps</h2>
+          <p className="muted note">
+            Left out of your lists, charts, totals and exports, and you get no reminder for their
+            limits. They are still recorded, so nothing is lost when you show them again.
+          </p>
+          <ul className="hidden-apps">
+            {hidden.map((a) => (
+              <li key={a.app_id}>
+                <AppIcon app={a} />
+                <AppLink app={a} />
+                <button
+                  aria-label={`Show ${a.name} again`}
+                  onClick={() => void change(api.setAppHidden(a.app_id, false))}
+                >
+                  Show again
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   );
 }

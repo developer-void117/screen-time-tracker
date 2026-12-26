@@ -34,8 +34,10 @@ export function StackedBars(props: {
   /** Column heading of the bars in the table: "Hour", "Day". */
   unit: string;
   showTotals?: boolean;
+  /** Called with the bar that was clicked; without it bars do nothing. */
+  open?: (bar: number) => void;
 }) {
-  const { bars, name, unit, showTotals } = props;
+  const { bars, name, unit, showTotals, open } = props;
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   const [active, setActive] = useState<number | null>(null);
@@ -56,6 +58,7 @@ export function StackedBars(props: {
   const barWidth = Math.min(44, band * 0.62);
 
   function onKeyDown(e: KeyboardEvent) {
+    if (e.key === "Enter" && open && active !== null) return open(active);
     const last = bars.length - 1;
     const next = {
       ArrowRight: Math.min(last, (active ?? -1) + 1),
@@ -74,20 +77,22 @@ export function StackedBars(props: {
 
   return (
     <figure className="chart">
-      <ul className="legend">
-        {used.map((c) => (
-          <li key={c}>
-            <span className="swatch" style={{ background: colour(c) }} />
-            {c}
-          </li>
-        ))}
-      </ul>
+      {used.length > 1 && (
+        <ul className="legend">
+          {used.map((c) => (
+            <li key={c}>
+              <span className="swatch" style={{ background: colour(c) }} />
+              {c}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="plot" ref={box} onPointerLeave={() => setActive(null)}>
         <svg
           width={width}
           height={HEIGHT}
           role="img"
-          aria-label={`${name}. Use the left and right arrow keys to read each bar.`}
+          aria-label={`${name}. Use the left and right arrow keys to read each bar${open ? " and Enter to open it" : ""}.`}
           tabIndex={0}
           onKeyDown={onKeyDown}
           onBlur={() => setActive(null)}
@@ -138,12 +143,13 @@ export function StackedBars(props: {
                   {bar.label}
                 </text>
                 <rect
-                  className="hit"
+                  className={open ? "hit opens" : "hit"}
                   x={LEFT + band * i}
                   y={0}
                   width={band}
                   height={HEIGHT}
                   onPointerEnter={() => setActive(i)}
+                  onClick={open && (() => open(i))}
                 />
               </g>
             );
@@ -165,18 +171,21 @@ export function StackedBars(props: {
                   <b>{duration(shown.values[c])}</b> {c}
                 </div>
               ))}
-            <ul className="tooltip-apps">
-              {shown.apps.slice(0, TOOLTIP_APPS).map((a) => (
-                <li key={a.app_id}>
-                  <AppIcon app={a} />
-                  <span>{a.name}</span>
-                  <b>{duration(a.seconds)}</b>
-                </li>
-              ))}
-            </ul>
+            {shown.apps.length > 0 && (
+              <ul className="tooltip-apps">
+                {shown.apps.slice(0, TOOLTIP_APPS).map((a) => (
+                  <li key={a.app_id}>
+                    <AppIcon app={a} />
+                    <span>{a.name}</span>
+                    <b>{duration(a.seconds)}</b>
+                  </li>
+                ))}
+              </ul>
+            )}
             {shown.apps.length > TOOLTIP_APPS && (
               <div className="tooltip-row">and {shown.apps.length - TOOLTIP_APPS} more</div>
             )}
+            {open && <div className="tooltip-hint">Click to open this day</div>}
           </div>
         )}
       </div>

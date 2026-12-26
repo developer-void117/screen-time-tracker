@@ -7,6 +7,27 @@ export interface AppUsage {
   category: string;
   seconds: number;
   limit_minutes: number | null;
+  /** Left out of every list, chart and total, but still recorded. */
+  hidden: boolean;
+}
+
+/** One app in front without interruption. */
+export interface Segment {
+  app_id: number;
+  start: number;
+  end: number;
+}
+
+/** One app over the last 30 days. */
+export interface AppDetails {
+  app: AppUsage;
+  /** First day of `days`, YYYY-MM-DD. */
+  from: string;
+  /** Seconds on each day, the last one today. */
+  days: number[];
+  /** Seconds in each hour of the day, all days together. */
+  hours: number[];
+  longest_session: number;
 }
 
 export type ByCategory = Record<string, number>;
@@ -32,6 +53,8 @@ export interface Summary {
   longest_stretch: number;
   /** The day before; for today only up to the same time of day. Null without any time then. */
   day_before: number | null;
+  /** Which app was in front when. Empty for a week. */
+  timeline: Segment[];
 }
 
 export type Theme = "system" | "light" | "dark";
@@ -67,6 +90,9 @@ export const api = {
   day: (date: string | null) => invoke<Summary>("day_summary", { date }),
   week: (endDate: string | null) => invoke<Summary>("week_summary", { endDate }),
   apps: () => invoke<AppUsage[]>("apps"),
+  appDetails: (appId: number) => invoke<AppDetails>("app_details", { appId }),
+  setAppHidden: (appId: number, hidden: boolean) =>
+    invoke<void>("set_app_hidden", { appId, hidden }),
   /** RGBA pixels of a square icon; empty when the app has none. */
   appIcon: (appId: number) => invoke<ArrayBuffer>("app_icon", { appId }),
   setAppCategory: (appId: number, category: string) =>

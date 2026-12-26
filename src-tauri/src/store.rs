@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 
 use crate::categories::{OWN_EXE, default_category, is_category};
@@ -28,6 +28,46 @@ pub struct AppUsage {
     pub category: String,
     pub seconds: i64,
     pub limit_minutes: Option<i64>,
+    /// Left out of every list, chart and total, but still recorded.
+    pub hidden: bool,
+}
+
+/// Reads `id, name, exe, category, limit_minutes, seconds, hidden`.
+fn usage_row(r: &Row) -> rusqlite::Result<AppUsage> {
+    Ok(AppUsage {
+        app_id: r.get(0)?,
+        name: r.get(1)?,
+        exe: r.get(2)?,
+        category: r.get(3)?,
+        limit_minutes: r.get(4)?,
+        seconds: r.get(5)?,
+        hidden: r.get(6)?,
+    })
+}
+
+/// One app in front without interruption.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Segment {
+    pub app_id: i64,
+    pub start: i64,
+    pub end: i64,
+}
+
+/// Looking away from an app for this long (seconds) does not split it in the timeline.
+const SAME_SEGMENT: i64 = 60;
+
+/// The most time in `spans` (start and end, oldest first) without a gap of `pause` or more.
+pub fn longest(spans: &[(i64, i64)], pause: i64) -> i64 {
+    let (mut longest, mut stretch, mut last_end) = (0, 0, i64::MIN);
+    for &(start, end) in spans {
+        if start.saturating_sub(last_end) >= pause {
+            stretch = 0;
+        }
+        stretch += end - start;
+        longest = longest.max(stretch);
+        last_end = end;
+    }
+    longest
 }
 
 /// Seconds per category and per app inside one time bucket (an hour, a day).
@@ -119,6 +159,15 @@ impl Store {
                     AND instr(key, '*') = 0 AND instr(key, '\\windowsapps\\') = 0;",
             )?;
         }
+        // Databases from before 0.7.0 cannot hide apps.
+        let can_hide: bool = conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('apps') WHERE name = 'hidden'",
+            [],
+            |r| r.get(0),
+        )?;
+        if !can_hide {
+            conn.execute_batch("ALTER TABLE apps ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;")?;
+        }
         // Rows left behind by a crash within the first seconds of a session.
         conn.execute("DELETE FROM sessions WHERE end <= start", [])?;
         Ok(Self { conn })
@@ -196,23 +245,14 @@ impl Store {
     pub fn usage_by_app(&self, from: i64, to: i64) -> Result<Vec<AppUsage>> {
         let mut stmt = self.conn.prepare(
             "SELECT a.id, a.name, a.exe, a.category, a.limit_minutes,
-                    SUM(MIN(s.end, ?2) - MAX(s.start, ?1)) AS secs
+                    SUM(MIN(s.end, ?2) - MAX(s.start, ?1)) AS secs, a.hidden
              FROM sessions s JOIN apps a ON a.id = s.app_id
-             WHERE s.end > ?1 AND s.start < ?2 AND lower(a.exe) <> ?3
+             WHERE s.end > ?1 AND s.start < ?2 AND lower(a.exe) <> ?3 AND NOT a.hidden
              GROUP BY a.id
              HAVING secs > 0
              ORDER BY secs DESC, a.name",
         )?;
-        let rows = stmt.query_map(params![from, to, OWN_EXE], |r| {
-            Ok(AppUsage {
-                app_id: r.get(0)?,
-                name: r.get(1)?,
-                exe: r.get(2)?,
-                category: r.get(3)?,
-                limit_minutes: r.get(4)?,
-                seconds: r.get(5)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![from, to, OWN_EXE], usage_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
@@ -220,23 +260,14 @@ impl Store {
     pub fn all_apps(&self, from: i64, to: i64) -> Result<Vec<AppUsage>> {
         let mut stmt = self.conn.prepare(
             "SELECT a.id, a.name, a.exe, a.category, a.limit_minutes,
-                    COALESCE(SUM(MIN(s.end, ?2) - MAX(s.start, ?1)), 0) AS secs
+                    COALESCE(SUM(MIN(s.end, ?2) - MAX(s.start, ?1)), 0) AS secs, a.hidden
              FROM apps a
              LEFT JOIN sessions s ON s.app_id = a.id AND s.end > ?1 AND s.start < ?2
              WHERE lower(a.exe) <> ?3
              GROUP BY a.id
              ORDER BY secs DESC, a.name",
         )?;
-        let rows = stmt.query_map(params![from, to, OWN_EXE], |r| {
-            Ok(AppUsage {
-                app_id: r.get(0)?,
-                name: r.get(1)?,
-                exe: r.get(2)?,
-                category: r.get(3)?,
-                limit_minutes: r.get(4)?,
-                seconds: r.get(5)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![from, to, OWN_EXE], usage_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
@@ -257,7 +288,7 @@ impl Store {
         };
         let mut stmt = self.conn.prepare(
             "SELECT a.category, s.start, s.end, a.id FROM sessions s JOIN apps a ON a.id = s.app_id
-             WHERE s.end > ?1 AND s.start < ?2 AND lower(a.exe) <> ?3",
+             WHERE s.end > ?1 AND s.start < ?2 AND lower(a.exe) <> ?3 AND NOT a.hidden",
         )?;
         let sessions = stmt.query_map(params![from, to, OWN_EXE], |r| {
             Ok((
@@ -282,16 +313,51 @@ impl Store {
 
     /// The most time recorded in `[from, to)` without a gap of `pause` seconds or more.
     pub fn longest_stretch(&self, from: i64, to: i64, pause: i64) -> Result<i64> {
-        let (mut longest, mut stretch, mut last_end) = (0, 0, i64::MIN);
-        for s in self.sessions(from, to)? {
-            if s.start.saturating_sub(last_end) >= pause {
-                stretch = 0;
+        let spans: Vec<_> = self.sessions(from, to)?.iter().map(|s| (s.start, s.end)).collect();
+        Ok(longest(&spans, pause))
+    }
+
+    /// Which app was in front when, in `[from, to)`, oldest first.
+    pub fn timeline(&self, from: i64, to: i64) -> Result<Vec<Segment>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT a.id, MAX(s.start, ?1), MIN(s.end, ?2)
+             FROM sessions s JOIN apps a ON a.id = s.app_id
+             WHERE s.end > ?1 AND s.start < ?2 AND lower(a.exe) <> ?3 AND NOT a.hidden
+             ORDER BY s.start",
+        )?;
+        let rows = stmt.query_map(params![from, to, OWN_EXE], |r| {
+            Ok(Segment { app_id: r.get(0)?, start: r.get(1)?, end: r.get(2)? })
+        })?;
+        let mut segments: Vec<Segment> = Vec::new();
+        for next in rows {
+            let next = next?;
+            match segments.last_mut() {
+                Some(last)
+                    if last.app_id == next.app_id && next.start - last.end <= SAME_SEGMENT =>
+                {
+                    last.end = next.end;
+                }
+                _ => segments.push(next),
             }
-            stretch += s.end - s.start;
-            longest = longest.max(stretch);
-            last_end = s.end;
         }
-        Ok(longest)
+        Ok(segments)
+    }
+
+    /// Start and end of one app's sessions in `[from, to)`, clipped, oldest first. Also for
+    /// a hidden app.
+    pub fn app_spans(&self, app_id: i64, from: i64, to: i64) -> Result<Vec<(i64, i64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT MAX(start, ?2), MIN(end, ?3) FROM sessions
+             WHERE app_id = ?1 AND end > ?2 AND start < ?3 ORDER BY start",
+        )?;
+        let rows = stmt.query_map([app_id, from, to], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Leave an app out of every list, chart and total, or show it again.
+    pub fn set_hidden(&self, app_id: i64, hidden: bool) -> Result<()> {
+        self.conn.execute("UPDATE apps SET hidden = ?2 WHERE id = ?1", params![app_id, hidden])?;
+        Ok(())
     }
 
     /// Sessions in `[from, to)`, clipped, oldest first (CSV export).
@@ -299,7 +365,7 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT a.name, a.exe, a.category, MAX(s.start, ?1), MIN(s.end, ?2)
              FROM sessions s JOIN apps a ON a.id = s.app_id
-             WHERE s.end > ?1 AND s.start < ?2 AND lower(a.exe) <> ?3 AND s.end > s.start ORDER BY s.start",
+             WHERE s.end > ?1 AND s.start < ?2 AND lower(a.exe) <> ?3 AND NOT a.hidden AND s.end > s.start ORDER BY s.start",
         )?;
         let rows = stmt.query_map(params![from, to, OWN_EXE], |r| {
             Ok(SessionRow {
@@ -399,22 +465,14 @@ impl Store {
     /// Background time per app from `first` to `last` (local days, both included).
     pub fn background_by_app(&self, first: &str, last: &str) -> Result<Vec<AppUsage>> {
         let mut stmt = self.conn.prepare(
-            "SELECT a.id, a.name, a.exe, a.category, a.limit_minutes, SUM(b.seconds) AS secs
+            "SELECT a.id, a.name, a.exe, a.category, a.limit_minutes, SUM(b.seconds) AS secs,
+                    a.hidden
              FROM background b JOIN apps a ON a.id = b.app_id
-             WHERE b.day BETWEEN ?1 AND ?2
+             WHERE b.day BETWEEN ?1 AND ?2 AND NOT a.hidden
              GROUP BY a.id
              ORDER BY secs DESC, a.name",
         )?;
-        let rows = stmt.query_map([first, last], |r| {
-            Ok(AppUsage {
-                app_id: r.get(0)?,
-                name: r.get(1)?,
-                exe: r.get(2)?,
-                category: r.get(3)?,
-                limit_minutes: r.get(4)?,
-                seconds: r.get(5)?,
-            })
-        })?;
+        let rows = stmt.query_map([first, last], usage_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
@@ -631,6 +689,44 @@ mod tests {
         let buckets = s.buckets(&[0, 100, 200]).unwrap();
         assert_eq!(buckets[0].by_app, BTreeMap::from([(chrome, 50)]));
         assert_eq!(buckets[1].by_app, BTreeMap::from([(chrome, 50), (game, 30)]));
+    }
+
+    #[test]
+    fn a_hidden_app_is_left_out_but_kept() {
+        let (s, chrome, game) = store_with_apps();
+        session(&s, chrome, 0, 100);
+        session(&s, game, 100, 150);
+        s.add_background("2026-12-26", &[chrome], 60).unwrap();
+        s.set_hidden(chrome, true).unwrap();
+        let ids = |s: &Store| -> Vec<i64> {
+            s.usage_by_app(0, 200).unwrap().iter().map(|a| a.app_id).collect()
+        };
+        assert_eq!(ids(&s), [game]);
+        assert_eq!(s.buckets(&[0, 200]).unwrap()[0].by_app, BTreeMap::from([(game, 50)]));
+        assert_eq!(s.sessions(0, 200).unwrap().len(), 1);
+        assert_eq!(s.timeline(0, 200).unwrap().len(), 1);
+        assert!(s.background_by_app("2026-12-26", "2026-12-26").unwrap().is_empty());
+        // Still listed, so it can be shown again with all of its time.
+        assert!(s.all_apps(0, 200).unwrap().iter().any(|a| a.app_id == chrome && a.hidden));
+        assert_eq!(s.app_spans(chrome, 0, 200).unwrap(), [(0, 100)]);
+        s.set_hidden(chrome, false).unwrap();
+        assert_eq!(ids(&s), [chrome, game]);
+    }
+
+    #[test]
+    fn the_timeline_joins_short_gaps_in_the_same_app() {
+        let (s, chrome, game) = store_with_apps();
+        session(&s, chrome, 0, 100);
+        session(&s, chrome, 160, 200); // 60 s later: the same segment
+        session(&s, game, 200, 210);
+        session(&s, chrome, 210, 300); // another app came between
+        session(&s, chrome, 361, 400); // too long a gap
+        let spans: Vec<_> =
+            s.timeline(50, 390).unwrap().iter().map(|x| (x.app_id, x.start, x.end)).collect();
+        assert_eq!(
+            spans,
+            [(chrome, 50, 200), (game, 200, 210), (chrome, 210, 300), (chrome, 361, 390)]
+        );
     }
 
     #[test]

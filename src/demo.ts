@@ -1,5 +1,5 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { AppUsage, Bucket, ByCategory, Settings, Summary } from "./api";
+import type { AppDetails, AppUsage, Bucket, ByCategory, Segment, Settings, Summary } from "./api";
 import { addDays, isoDate } from "./format";
 
 /** Made-up apps and times for working on the dashboard in a browser. Never in a release. */
@@ -11,7 +11,7 @@ const settings: Settings = {
   accent: "violet",
   paused: false,
   autostart: true,
-  version: "0.6.0",
+  version: "0.7.0",
 };
 const limits: Record<string, number> = { Games: 120 };
 
@@ -35,6 +35,7 @@ const apps: AppUsage[] = ROWS.map(([name, exe, category, limit_minutes], i) => (
   category,
   limit_minutes,
   seconds: 0,
+  hidden: false,
 }));
 
 function hour(iso: string, h: number): number {
@@ -89,16 +90,50 @@ function summary(from: string, days: number): Summary {
     total: seconds.reduce((a, b) => a + b, 0),
     apps: apps
       .map((a, i) => ({ ...a, seconds: seconds[i] }))
-      .filter((a) => a.seconds > 0)
+      .filter((a) => a.seconds > 0 && !a.hidden)
       .sort((a, b) => b.seconds - a.seconds),
     background: apps
       .map((a, i) => ({ ...a, seconds: [5, 7, 0, 9, 0, 3, 6, 0, 0][i] * 2400 * days }))
-      .filter((a) => a.seconds > 0)
+      .filter((a) => a.seconds > 0 && !a.hidden)
       .sort((a, b) => b.seconds - a.seconds),
     by_category,
     buckets: days === 1 ? byHour : byDay,
     longest_stretch: 6900,
     day_before: null,
+    timeline: [],
+  };
+}
+
+/** Each hour's apps one after another, in two rounds. */
+function timeline(day: string): Segment[] {
+  const segments: Segment[] = [];
+  for (let h = 0; h < 24; h++) {
+    let at = hour(day, h) + 120;
+    for (let round = 0; round < 2; round++) {
+      apps.forEach((a, i) => {
+        const seconds = used(i, day, h) / 2;
+        if (seconds < 60) return;
+        segments.push({ app_id: a.app_id, start: at, end: at + seconds });
+        at += seconds;
+      });
+    }
+  }
+  return segments;
+}
+
+function details(appId: number, today: string): AppDetails {
+  const from = addDays(today, -29);
+  const days = Array.from({ length: 30 }, (_, d) =>
+    Array.from({ length: 24 }, (_, h) => used(appId - 1, addDays(from, d), h)),
+  );
+  const add = (a: number, b: number) => a + b;
+  const perDay = days.map((d) => d.reduce(add, 0));
+  return {
+    app: { ...apps[appId - 1], seconds: perDay.reduce(add, 0) },
+    from,
+    days: perDay,
+    hours: Array.from({ length: 24 }, (_, h) => days.map((d) => d[h]).reduce(add, 0)),
+    longest_session: 5400,
   };
 }
 
@@ -110,12 +145,21 @@ export function install() {
     switch (command) {
       case "day_summary": {
         const day = args.date ?? today;
-        return { ...summary(day, 1), day_before: summary(addDays(day, -1), 1).total };
+        return {
+          ...summary(day, 1),
+          day_before: summary(addDays(day, -1), 1).total,
+          timeline: timeline(day),
+        };
       }
       case "week_summary":
         return summary(addDays(args.endDate ?? today, -6), 7);
       case "apps":
-        return summary(addDays(today, -6), 7).apps;
+        return [...summary(addDays(today, -6), 7).apps, ...apps.filter((a) => a.hidden)];
+      case "app_details":
+        return details(args.appId, today);
+      case "set_app_hidden":
+        if (app) app.hidden = args.hidden;
+        return;
       case "app_icon":
         return new ArrayBuffer(0);
       case "set_app_category":
@@ -154,7 +198,7 @@ export function install() {
         settings.autostart = args.enabled;
         return;
       case "check_for_update":
-        return "0.7.0";
+        return "0.8.0";
       case "status":
         return {
           tracking: !settings.paused,
