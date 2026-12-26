@@ -2,6 +2,15 @@
 
 Newest first.
 
+## BUG-004: The dashboard said "1 min more than the week before (0%)"
+
+- **Symptom:** A tiny difference was shown as an increase of 0%.
+- **Root cause:** Only the difference in minutes was checked for being too small, not the
+  rounded percentage.
+- **Fix:** Below 1 minute or 0% after rounding it says "About the same as the week before".
+- **Regression test:** `says how much more or less` in `src/week.test.ts`.
+- **Lesson:** Check the numbers as they are shown, after rounding.
+
 ## BUG-003: The sample data showed hours longer than an hour
 
 - **Symptom:** In the browser preview, some bars in the hourly chart went up to 1 h 10 min.

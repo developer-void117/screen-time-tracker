@@ -8,7 +8,7 @@ import { Usage } from "./Usage";
 import { usePolled } from "./usePolled";
 import "./App.css";
 
-const PAGES = ["Today", "Week", "Apps", "Settings"] as const;
+const PAGES = ["Dashboard", "Today", "Apps", "Settings"] as const;
 type Page = (typeof PAGES)[number];
 
 function Now({ status }: { status: Status | null }) {
@@ -27,7 +27,7 @@ function Now({ status }: { status: Status | null }) {
 }
 
 export default function App() {
-  const [page, setPage] = useState<Page>("Today");
+  const [page, setPage] = useState<Page>("Dashboard");
   const status = usePolled(api.status);
 
   return (
@@ -50,8 +50,8 @@ export default function App() {
         </div>
       </header>
       <main>
+        {page === "Dashboard" && <Usage key="week" range="week" />}
         {page === "Today" && <Usage key="day" range="day" />}
-        {page === "Week" && <Usage key="week" range="week" />}
         {page === "Apps" && <Apps />}
         {page === "Settings" && <SettingsPage onChange={() => void status.reload()} />}
       </main>

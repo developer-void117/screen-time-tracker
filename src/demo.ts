@@ -35,8 +35,10 @@ function hour(iso: string, h: number): number {
 
 function used(app: number, day: string, h: number): number {
   const [, , , , first, last, share] = ROWS[app];
+  const thisWeek = day >= addDays(isoDate(new Date()), -6);
+  const busy = (thisWeek ? 0.55 : 0.45) + ((Number(day.slice(8)) * 5) % 9) * 0.06;
   const wobble = 0.7 + (((Number(day.slice(8)) * 7 + app * 5 + h * 3) % 10) / 10) * 0.6;
-  return h >= first && h <= last ? Math.round(3600 * share * wobble) : 0;
+  return h >= first && h <= last ? Math.round(3600 * share * wobble * busy) : 0;
 }
 
 function summary(from: string, days: number): Summary {

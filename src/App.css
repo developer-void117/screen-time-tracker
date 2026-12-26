@@ -82,6 +82,30 @@ h2 {
   font-weight: 600;
   line-height: 1.1;
 }
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 0 16px;
+}
+.tiles h2 {
+  margin: 0;
+  color: var(--ink-2);
+  font-weight: 400;
+}
+.tiles p {
+  margin: 6px 0 0;
+}
+.tiles .hero {
+  font-size: 48px;
+}
+.figure {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 53px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .muted {
   color: var(--ink-2);
 }

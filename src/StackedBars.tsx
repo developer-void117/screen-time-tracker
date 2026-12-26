@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { ByCategory } from "./api";
 import { axisTicks, CATEGORIES, duration } from "./format";
+import { sum } from "./week";
 
 export interface Bar {
   /** Under the bar; empty to leave it out. */
@@ -19,8 +20,6 @@ const GAP = 2;
 export function colour(category: string): string {
   return `var(--${category.toLowerCase()})`;
 }
-
-const sum = (values: ByCategory) => Object.values(values).reduce((a, b) => a + b, 0);
 
 /** Square at the bottom, rounded at the top. */
 function roundedTop(x: number, y: number, w: number, h: number): string {

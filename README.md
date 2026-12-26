@@ -3,17 +3,20 @@
 A small Windows app that records how long you use each app and game. It sits next to the
 clock, and everything it records stays on your PC.
 
-- **Today and Week**: total time, a chart by category, and your most used apps
+- **Dashboard**: screen time for each date of the week, your daily average compared with the
+  week before, and your most used app
+- **Today**: the same day hour by hour, with every app you used
 - **Apps**: put each app in a category and set daily limits, for an app or a whole category
 - **One reminder** when you reach a limit. Nothing is ever blocked
 - **Pause, export to a spreadsheet, or clear your history** whenever you like
 
-![Today: total time, a chart by hour and the most used apps](docs/screenshots/today-light.png)
+![Dashboard: daily average, most used app and screen time by date](docs/screenshots/dashboard-light.png)
 
 <details>
 <summary>More screenshots</summary>
 
-![Week](docs/screenshots/week-dark.png)
+![Dashboard, dark](docs/screenshots/dashboard-dark.png)
+![Today](docs/screenshots/today-light.png)
 ![Apps](docs/screenshots/apps-light.png)
 ![Settings](docs/screenshots/settings-dark.png)
 
@@ -66,6 +69,7 @@ which shows the window, if your PC does not have it.
   idle minutes are taken off again.
 - **Fullscreen games and videos always count**, because people watch without touching anything.
 - **Controllers count as input.** A stick that drifts on its own does not.
+- **The daily average** covers days with recorded time. Today is left out until it is over.
 - **Sleep, the lock screen and the empty desktop** do not count.
 - **Games** are recognised by the folder their launcher installs into (Steam, Epic, Riot, Xbox
   and others) or by name. If a guess is wrong, change it on the Apps page.

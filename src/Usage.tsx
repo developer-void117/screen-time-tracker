@@ -3,6 +3,7 @@ import { api, type AppUsage, type Summary } from "./api";
 import { addDays, CATEGORIES, clock, dayLabel, duration, isoDate } from "./format";
 import { colour, StackedBars, type Bar } from "./StackedBars";
 import { usePolled } from "./usePolled";
+import { averagePerDay, comparison } from "./week";
 
 const FIRST_APPS = 8;
 
@@ -63,14 +64,44 @@ function CategoryTotals({ summary }: { summary: Summary }) {
   );
 }
 
-/** The Today page (one day by hour) and the Week page (seven days by day). */
+/** The week at a glance: daily average against the week before, top app and total. */
+function WeekTiles({ week, before }: { week: Summary; before: Summary }) {
+  const now = Date.now() / 1000;
+  const average = averagePerDay(week.buckets, now);
+  const top = week.apps[0];
+  return (
+    <div className="tiles">
+      <section className="card">
+        <h2>Average per day</h2>
+        <p className="hero">{duration(average ?? 0)}</p>
+        <p>{comparison(average, averagePerDay(before.buckets, now))}</p>
+      </section>
+      <section className="card">
+        <h2>Most used app</h2>
+        <p className="figure">{top.name}</p>
+        <p>
+          <span className="swatch" style={{ background: colour(top.category) }} />{" "}
+          {duration(top.seconds)}, {Math.round((100 * top.seconds) / week.total)}% of your time
+        </p>
+      </section>
+      <section className="card">
+        <h2>Total, 7 days</h2>
+        <p className="figure">{duration(week.total)}</p>
+        <p>{duration(before.total)} the week before</p>
+      </section>
+    </div>
+  );
+}
+
+/** The Dashboard page (seven days by date) and the Today page (one day by hour). */
 export function Usage({ range }: { range: "day" | "week" }) {
   // The last day shown; null follows today, also past midnight.
   const [end, setEnd] = useState<string | null>(null);
-  const { data, error } = usePolled(
-    () => (range === "day" ? api.day(end) : api.week(end)),
-    end ?? "",
-  );
+  const { data: loaded, error } = usePolled(async () => {
+    if (range === "day") return { data: await api.day(end), before: null };
+    const data = await api.week(end);
+    return { data, before: await api.week(addDays(data.from, -1)) };
+  }, end ?? "");
   const step = range === "day" ? 1 : 7;
 
   function move(days: number) {
@@ -79,7 +110,8 @@ export function Usage({ range }: { range: "day" | "week" }) {
     setEnd(to >= today ? null : to);
   }
 
-  if (!data) return <p className="muted">{error ? `Could not load: ${error}` : "Loading…"}</p>;
+  if (!loaded) return <p className="muted">{error ? `Could not load: ${error}` : "Loading…"}</p>;
+  const { data, before } = loaded;
 
   const bars: Bar[] = data.buckets.map((b, i) => {
     if (range === "week") {
@@ -93,7 +125,6 @@ export function Usage({ range }: { range: "day" | "week" }) {
       values: b.by_category,
     };
   });
-  const daysUsed = data.buckets.filter((b) => Object.keys(b.by_category).length > 0).length;
   const heading =
     range === "day"
       ? end === null
@@ -120,21 +151,25 @@ export function Usage({ range }: { range: "day" | "week" }) {
         </div>
       </div>
       {error && <p className="problem">Could not refresh: {error}</p>}
-      <p className="hero">{duration(data.total)}</p>
-      <p className="muted">
-        {range === "week" && daysUsed > 0
-          ? `Average ${duration(data.total / daysUsed)} on the ${daysUsed === 1 ? "one day" : `${daysUsed} days`} with recorded time`
-          : "Total screen time"}
-      </p>
+      {range === "day" && (
+        <>
+          <p className="hero">{duration(data.total)}</p>
+          <p className="muted">Total screen time</p>
+        </>
+      )}
       {data.total === 0 ? (
         <section className="card">
           <p>Nothing recorded {range === "day" ? "on this day" : "in these days"} yet.</p>
         </section>
       ) : (
         <>
-          <CategoryTotals summary={data} />
+          {before ? (
+            <WeekTiles week={data} before={before} />
+          ) : (
+            <CategoryTotals summary={data} />
+          )}
           <section className="card">
-            <h2>{range === "day" ? "By hour" : "By day"}</h2>
+            <h2>{range === "day" ? "By hour" : "Screen time by date"}</h2>
             <StackedBars
               bars={bars}
               name={range === "day" ? "Screen time by hour" : "Screen time by day"}
