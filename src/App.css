@@ -532,7 +532,7 @@ input[aria-invalid="true"] {
   fill: var(--ink);
   /* Keeps gridlines from running through the number. */
   stroke: var(--surface);
-  stroke-width: 4px;
+  stroke-width: 8px;
   paint-order: stroke;
 }
 .hit {
@@ -548,6 +548,7 @@ input[aria-invalid="true"] {
 }
 .slot {
   fill: var(--slot);
+  opacity: 0.35;
 }
 .bar.active :is(path:not(.slot), rect:not(.hit)) {
   filter: brightness(1.12);

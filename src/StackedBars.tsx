@@ -50,7 +50,9 @@ export function StackedBars(props: {
   }, []);
 
   const used = CATEGORIES.filter((c) => bars.some((b) => (b.values[c] ?? 0) > 0));
-  const ticks = axisTicks(Math.max(0, ...bars.map((b) => sum(b.values))));
+  const longest = Math.max(0, ...bars.map((b) => sum(b.values)));
+  // Totals above the bars need room below the top line.
+  const ticks = axisTicks(showTotals ? longest * 1.12 : longest);
   const top = ticks[ticks.length - 1];
   const plot = HEIGHT - TOP - BOTTOM;
   const y = (seconds: number) => TOP + plot * (1 - seconds / top);

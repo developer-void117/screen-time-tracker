@@ -86,7 +86,7 @@ function WeekTiles({ week, before }: { week: Summary; before: Summary }) {
         <p className="muted">
           {before.total > 0
             ? `${duration(before.total)} the week before`
-            : "Nothing recorded the week before"}
+            : "Nothing the week before"}
         </p>
       </section>
     </div>
