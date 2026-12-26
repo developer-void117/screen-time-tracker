@@ -6,7 +6,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
-use crate::categories::{default_category, is_category};
+use crate::categories::{OWN_EXE, default_category, is_category};
 
 /// Storage errors, shown to the user as a short message.
 #[derive(Debug, thiserror::Error)]
@@ -196,12 +196,12 @@ impl Store {
             "SELECT a.id, a.name, a.exe, a.category, a.limit_minutes,
                     SUM(MIN(s.end, ?2) - MAX(s.start, ?1)) AS secs
              FROM sessions s JOIN apps a ON a.id = s.app_id
-             WHERE s.end > ?1 AND s.start < ?2
+             WHERE s.end > ?1 AND s.start < ?2 AND lower(a.exe) <> ?3
              GROUP BY a.id
              HAVING secs > 0
              ORDER BY secs DESC, a.name",
         )?;
-        let rows = stmt.query_map(params![from, to], |r| {
+        let rows = stmt.query_map(params![from, to, OWN_EXE], |r| {
             Ok(AppUsage {
                 app_id: r.get(0)?,
                 name: r.get(1)?,
@@ -221,10 +221,11 @@ impl Store {
                     COALESCE(SUM(MIN(s.end, ?2) - MAX(s.start, ?1)), 0) AS secs
              FROM apps a
              LEFT JOIN sessions s ON s.app_id = a.id AND s.end > ?1 AND s.start < ?2
+             WHERE lower(a.exe) <> ?3
              GROUP BY a.id
              ORDER BY secs DESC, a.name",
         )?;
-        let rows = stmt.query_map(params![from, to], |r| {
+        let rows = stmt.query_map(params![from, to, OWN_EXE], |r| {
             Ok(AppUsage {
                 app_id: r.get(0)?,
                 name: r.get(1)?,
@@ -249,9 +250,9 @@ impl Store {
         };
         let mut stmt = self.conn.prepare(
             "SELECT a.category, s.start, s.end FROM sessions s JOIN apps a ON a.id = s.app_id
-             WHERE s.end > ?1 AND s.start < ?2",
+             WHERE s.end > ?1 AND s.start < ?2 AND lower(a.exe) <> ?3",
         )?;
-        let sessions = stmt.query_map(params![from, to], |r| {
+        let sessions = stmt.query_map(params![from, to, OWN_EXE], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))
         })?;
         for session in sessions {
@@ -271,9 +272,9 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT a.name, a.exe, a.category, MAX(s.start, ?1), MIN(s.end, ?2)
              FROM sessions s JOIN apps a ON a.id = s.app_id
-             WHERE s.end > ?1 AND s.start < ?2 AND s.end > s.start ORDER BY s.start",
+             WHERE s.end > ?1 AND s.start < ?2 AND lower(a.exe) <> ?3 AND s.end > s.start ORDER BY s.start",
         )?;
-        let rows = stmt.query_map(params![from, to], |r| {
+        let rows = stmt.query_map(params![from, to, OWN_EXE], |r| {
             Ok(SessionRow {
                 app: r.get(0)?,
                 exe: r.get(1)?,
@@ -535,6 +536,21 @@ mod tests {
         let apps = s.all_apps(0, 1000).unwrap();
         assert_eq!(apps.iter().find(|a| a.app_id == chrome).unwrap().limit_minutes, Some(30));
         assert_eq!(s.delete_before(100).unwrap(), 0);
+    }
+
+    #[test]
+    fn this_app_itself_is_never_shown() {
+        // Versions before 0.5.1 recorded it.
+        let (s, chrome, _) = store_with_apps();
+        let own =
+            s.add_app("c:\\s\\own", "C:\\s\\own", "Screen-Time-Tracker.exe", "Tracker", 0).unwrap();
+        session(&s, own, 0, 50);
+        session(&s, chrome, 50, 80);
+        let usage = s.usage_by_app(0, 100).unwrap();
+        assert_eq!(usage.iter().map(|a| a.app_id).collect::<Vec<_>>(), [chrome]);
+        assert!(s.all_apps(0, 100).unwrap().iter().all(|a| a.app_id != own));
+        assert_eq!(s.buckets(&[0, 100]).unwrap()[0].by_category.values().sum::<i64>(), 30);
+        assert_eq!(s.sessions(0, 100).unwrap().len(), 1);
     }
 
     #[test]

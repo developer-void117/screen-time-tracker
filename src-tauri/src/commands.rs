@@ -186,6 +186,8 @@ pub struct Status {
     app: Option<String>,
     category: Option<String>,
     since: Option<i64>,
+    /// The dashboard itself is in front, which is not counted.
+    viewing: bool,
     /// Why time is not being saved right now, if something is wrong.
     error: Option<String>,
 }
@@ -196,6 +198,7 @@ pub fn status(shared: State<Shared>) -> Status {
     let now = engine.now();
     Status {
         tracking: !engine.paused(),
+        viewing: engine.own_window(),
         since: now.as_ref().map(|n| n.since),
         category: now.as_ref().map(|n| n.category.clone()),
         app: now.map(|n| n.app),

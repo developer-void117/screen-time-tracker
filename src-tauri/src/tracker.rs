@@ -6,7 +6,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crate::breaks::BreakTimer;
-use crate::categories::{app_key, display_name};
+use crate::categories::{OWN_EXE, app_key, display_name};
 use crate::platform::{Foreground, is_shell_exe};
 use crate::sessionizer::{Event, Observation, Sessionizer};
 use crate::store::{Result, Store};
@@ -17,7 +17,7 @@ pub const DEFAULT_IDLE_MINUTES: u64 = 5;
 const DEFAULT_BREAK_MINUTES: i64 = 120;
 /// Always running or not really open, so their background time would mean nothing.
 const NEVER_BACKGROUND: [&str; 4] =
-    ["explorer.exe", "systemsettings.exe", "applicationframehost.exe", "screen-time-tracker.exe"];
+    ["explorer.exe", "systemsettings.exe", "applicationframehost.exe", OWN_EXE];
 /// The open session's end is written at most this often (seconds).
 const WRITE_EVERY: i64 = 5;
 
@@ -47,6 +47,7 @@ pub struct Engine {
     sessionizer: Sessionizer,
     current: Option<Current>,
     paused: bool,
+    own_window: bool,
     last_error: Option<String>,
     breaks: BreakTimer,
     break_minutes: i64,
@@ -69,6 +70,7 @@ impl Engine {
             sessionizer: Sessionizer::new(minutes * 60),
             current: None,
             paused: false,
+            own_window: false,
             last_error: None,
         })
     }
@@ -120,6 +122,7 @@ impl Engine {
     /// Pause (closing the open session) or resume.
     pub fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
+        self.own_window = false;
         if paused {
             self.close();
         }
@@ -131,6 +134,11 @@ impl Engine {
             category: c.category.clone(),
             since: c.start,
         })
+    }
+
+    /// Whether the dashboard itself is in front, which is not counted.
+    pub fn own_window(&self) -> bool {
+        self.own_window
     }
 
     /// Why the last tick could not be saved, if it could not.
@@ -149,6 +157,8 @@ impl Engine {
         if self.paused {
             return;
         }
+        self.own_window = seen.is_some_and(|f| f.exe.eq_ignore_ascii_case(OWN_EXE));
+        let seen = seen.filter(|_| !self.own_window);
         let observation = Observation {
             app: seen.map(|f| app_key(&f.path)),
             idle_secs,
@@ -446,6 +456,24 @@ mod tests {
         assert_eq!(e.last_error(), None);
         e.close();
         assert_eq!(seconds(&e), [("A".into(), 10)]);
+    }
+
+    #[test]
+    fn looking_at_the_dashboard_is_not_counted() {
+        let mut e = engine();
+        run(&mut e, &app("C:\\a.exe"), 0, 10);
+        let own = app("C:\\s\\Screen-Time-Tracker.exe");
+        run(&mut e, &own, 11, 60);
+        assert!(e.own_window());
+        assert_eq!(e.now(), None);
+        run(&mut e, &app("C:\\a.exe"), 61, 70);
+        assert!(!e.own_window());
+        e.close();
+        assert_eq!(seconds(&e), [("A".into(), 20)]);
+        // It is still time at the screen, so not a break either.
+        e.set_break_minutes(15).unwrap();
+        let due = (0..=900).filter(|&t| e.break_reminder(t, Some(&own), 0).is_some()).count();
+        assert_eq!(due, 1);
     }
 
     #[test]

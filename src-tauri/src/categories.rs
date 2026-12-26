@@ -1,5 +1,8 @@
 //! Default category for an app, from its exe path and name. Users can override it.
 
+/// This app's own exe. Looking at your screen time is not screen time.
+pub const OWN_EXE: &str = "screen-time-tracker.exe";
+
 /// Every category, in the fixed order the dashboard colours them.
 pub const CATEGORIES: [&str; 6] = ["Games", "Work", "Browsing", "Social", "Entertainment", "Other"];
 

@@ -2,6 +2,17 @@
 
 Newest first.
 
+## BUG-012: The app counted itself
+
+- **Symptom:** Screen Time Tracker was the second most used app and made "Other" the biggest
+  category.
+- **Root cause:** Its own window was treated like any other app.
+- **Fix:** Its own window is no longer recorded, and time saved by older versions is left out of
+  every list, chart, total and export.
+- **Regression test:** `looking_at_the_dashboard_is_not_counted` in `tracker.rs` and
+  `this_app_itself_is_never_shown` in `store.rs`.
+- **Lesson:** A tool that measures should not measure itself.
+
 ## BUG-011: An older version could be offered as the newest
 
 - **Symptom:** Version 0.5.0 was published while the build of 0.4.0 was still running. Caught

@@ -17,6 +17,9 @@ function Now({ status }: { status: Status | null }) {
   if (!status) return null;
   if (status.error) return <p className="problem">Not saving: {status.error}</p>;
   if (!status.tracking) return <p>Tracking is paused</p>;
+  if (status.viewing) {
+    return <p className="muted">Looking at your screen time. This is not counted.</p>;
+  }
   if (!status.app || status.since === null) return <p className="muted">No app in use</p>;
   return (
     <>

@@ -46,6 +46,8 @@ export interface Status {
   app: string | null;
   category: string | null;
   since: number | null;
+  /** The dashboard itself is in front, which is not counted. */
+  viewing: boolean;
   error: string | null;
 }
 

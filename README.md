@@ -82,6 +82,7 @@ which shows the window, if your PC does not have it.
 - **Background time is a separate list.** Once a minute, while you use the PC, the app looks at
   the public list of running programs. Apps you have used before that are running, but not in
   front, get that minute. No running program is opened for this.
+- **This app itself never counts**, so checking your screen time does not add to it.
 - **Away:** after 5 minutes without input (you can change this) the time stops, and those
   idle minutes are taken off again.
 - **Fullscreen games and videos always count**, because people watch without touching anything.

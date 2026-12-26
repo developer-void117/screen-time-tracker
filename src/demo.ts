@@ -9,7 +9,7 @@ const settings: Settings = {
   weekly_summary: true,
   theme: "system",
   paused: false, autostart: true,
-  version: "0.5.0",
+  version: "0.5.1",
 };
 const limits: Record<string, number> = { Games: 120 };
 
@@ -145,6 +145,7 @@ export function install() {
           app: "Hades II",
           category: "Games",
           since: Math.floor(Date.now() / 1000) - 12 * 60,
+          viewing: false,
           error: null,
         };
       default:
