@@ -7,6 +7,10 @@ on:
 permissions:
   contents: write
 
+# One at a time, so an older version can never finish last and be offered as the newest.
+concurrency:
+  group: release
+
 jobs:
   release:
     runs-on: windows-latest

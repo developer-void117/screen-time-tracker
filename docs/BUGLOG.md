@@ -2,6 +2,16 @@
 
 Newest first.
 
+## BUG-011: An older version could be offered as the newest
+
+- **Symptom:** Version 0.5.0 was published while the build of 0.4.0 was still running. Caught
+  before it did harm.
+- **Root cause:** Releases built at the same time, and GitHub marks the one published last as
+  the latest, which is what the update button reads.
+- **Fix:** The 0.4.0 build was stopped, and releases now build one at a time.
+- **Regression test:** None; the `concurrency` setting in `release.yml` takes care of it.
+- **Lesson:** Jobs that publish something must run in order.
+
 ## BUG-010: The desktop shortcut kept the old icon after an update
 
 - **Symptom:** The window showed the new icon, the desktop shortcut the old one.
