@@ -11,7 +11,7 @@ import { Ring } from "./Ring";
 import { StackedBars, type Bar } from "./StackedBars";
 import { Timeline } from "./Timeline";
 import { usePolled } from "./usePolled";
-import { activeHours, averagePerDay, comparison, difference } from "./week";
+import { activeHours, averagePerDay, comparison, difference, sum } from "./week";
 
 const FIRST_APPS = 8;
 
@@ -183,8 +183,10 @@ export function Usage(props: {
   const bars: Bar[] = data.buckets.slice(first, last).map((b, i) => {
     const apps = appsIn(b, data.apps);
     if (range === "week") {
-      const day = dayLabel(addDays(data.from, i));
-      return { label: day, title: day, values: b.by_category, apps };
+      const date = addDays(data.from, i);
+      const day = dayLabel(date);
+      const label = date === isoDate(new Date()) ? "Today" : day.slice(0, 3);
+      return { label, detail: day.slice(4), title: day, values: b.by_category, apps };
     }
     const from = clock(b.start);
     return {
@@ -194,12 +196,20 @@ export function Usage(props: {
       apps,
     };
   });
+  // One full day is its own average, and a line through its bar would say nothing.
+  const finished = data.buckets.filter(
+    (b) => b.end <= Date.now() / 1000 && sum(b.by_category) > 0,
+  ).length;
+  const average =
+    range === "week" && finished > 1 ? averagePerDay(data.buckets, Date.now() / 1000) : null;
   const heading =
     range === "day"
       ? end === null
         ? "Today"
         : dayLabel(data.to)
       : `${dayLabel(data.from)} – ${dayLabel(data.to)}`;
+
+  const period = range === "week" ? "7 days" : heading;
 
   return (
     <>
@@ -235,6 +245,7 @@ export function Usage(props: {
               name={range === "day" ? "Screen time by hour" : "Screen time by day"}
               unit={range === "day" ? "Time" : "Day"}
               showTotals={range === "week"}
+              average={average}
               open={range === "week" ? (i) => openDay(addDays(data.from, i)) : undefined}
             />
           </section>
@@ -252,10 +263,15 @@ export function Usage(props: {
           <div className="columns">
             <div>
               {limits && <Limits day={data} {...limits} />}
-              <Ring summary={data} />
+              <Ring
+                summary={data}
+                period={range === "week" ? "in 7 days" : end === null ? "today" : `on ${heading}`}
+              />
               {data.background.length > 0 && (
                 <section className="card">
-                  <h2>Open in the background</h2>
+                  <h2>
+                    Open in the background <span className="period">{period}</span>
+                  </h2>
                   <p className="muted note">
                     Running while you used another app. Not part of your screen time.
                   </p>
@@ -264,7 +280,9 @@ export function Usage(props: {
               )}
             </div>
             <section className="card">
-              <h2>Most used apps</h2>
+              <h2>
+                Most used apps <span className="period">{period}</span>
+              </h2>
               <AppList apps={data.apps} />
             </section>
           </div>

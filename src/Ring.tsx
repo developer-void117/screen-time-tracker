@@ -9,7 +9,7 @@ const AROUND = 2 * Math.PI * RADIUS;
 const GAP = 3;
 
 /** Each category's share of the time, as a ring around the total and in words. */
-export function Ring({ summary }: { summary: Summary }) {
+export function Ring({ summary, period }: { summary: Summary; period: string }) {
   const [active, setActive] = useState<string | null>(null);
   const used = CATEGORIES.filter((c) => (summary.by_category[c] ?? 0) > 0);
   const shown = active !== null && used.some((c) => c === active) ? active : null;
@@ -43,7 +43,7 @@ export function Ring({ summary }: { summary: Summary }) {
           </svg>
           <div className="ring-centre">
             <b>{duration(shown === null ? summary.total : summary.by_category[shown])}</b>
-            <span className="muted">{shown ?? "in total"}</span>
+            <span className="muted">{shown ?? period}</span>
           </div>
         </div>
         <ul className="shares">

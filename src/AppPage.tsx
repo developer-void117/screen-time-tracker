@@ -40,8 +40,9 @@ export function AppPage(props: {
   const count = days.length - first;
   const byDay: Bar[] = days.slice(first).map((seconds, i) => {
     const day = dayLabel(dates[first + i]);
-    const label = count <= 7 ? day : i % Math.ceil(count / 7) === 0 ? day.slice(4) : "";
-    return { label, title: day, values: values(seconds), apps: [] };
+    const date = i % Math.ceil(count / 7) === 0 ? day.slice(4) : "";
+    const week = count <= 7 ? { label: day.slice(0, 3), detail: day.slice(4) } : { label: date };
+    return { ...week, title: day, values: values(seconds), apps: [] };
   });
   const byHour: Bar[] = hours.map((seconds, h) => ({
     label: h % 3 === 0 ? two(h) : "",

@@ -10,7 +10,7 @@ const settings: Settings = {
   theme: "system",
   paused: false,
   autostart: true,
-  version: "0.8.1",
+  version: "0.8.2",
 };
 const limits: Record<string, number> = { Games: 120 };
 

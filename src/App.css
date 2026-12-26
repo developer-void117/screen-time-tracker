@@ -521,6 +521,21 @@ input[aria-invalid="true"] {
 }
 .grid {
   stroke: var(--line);
+  stroke-dasharray: 2 5;
+}
+g:first-child > .grid {
+  stroke-dasharray: none;
+}
+.average {
+  stroke: var(--ink-2);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+.period {
+  margin-left: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 400;
 }
 .axis,
 .cap {
@@ -530,6 +545,7 @@ input[aria-invalid="true"] {
 }
 .cap {
   fill: var(--ink);
+  font: 600 14px var(--display);
   /* Keeps gridlines from running through the number. */
   stroke: var(--surface);
   stroke-width: 8px;
@@ -547,15 +563,17 @@ input[aria-invalid="true"] {
   font-size: 12px;
 }
 .slot {
-  fill: var(--slot);
-  opacity: 0.35;
+  fill: var(--line);
 }
-.bar.active :is(path:not(.slot), rect:not(.hit)) {
-  filter: brightness(1.12);
+/* The bar pointed at stands out because the others step back. */
+.bar {
+  transition: opacity 0.15s;
 }
-.bar.active .hit {
+.pointing .bar:not(.active) {
+  opacity: 0.4;
+}
+.bar.active .axis {
   fill: var(--ink);
-  fill-opacity: 0.05;
 }
 .tooltip {
   position: absolute;
