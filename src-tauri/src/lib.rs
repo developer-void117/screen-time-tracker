@@ -207,6 +207,7 @@ pub fn run() {
             commands::day_summary,
             commands::week_summary,
             commands::apps,
+            commands::app_icon,
             commands::set_app_category,
             commands::set_app_limit,
             commands::category_limits,

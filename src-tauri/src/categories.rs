@@ -158,6 +158,14 @@ pub fn name_from_exe(exe: &str) -> String {
     }
 }
 
+/// What to call an app: its own description, unless it is missing or just a file name.
+pub fn display_name(description: Option<String>, exe: &str) -> String {
+    match description {
+        Some(d) if !d.to_lowercase().ends_with(".exe") => d,
+        _ => name_from_exe(exe),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,6 +214,12 @@ mod tests {
     fn readable_names_and_valid_categories() {
         assert_eq!(name_from_exe("forzahorizon5.exe"), "Forzahorizon5");
         assert_eq!(name_from_exe("APP.EXE"), "APP");
+        assert_eq!(display_name(Some("Google Chrome".into()), "chrome.exe"), "Google Chrome");
+        assert_eq!(
+            display_name(Some("SnippingTool.exe".into()), "SnippingTool.exe"),
+            "SnippingTool"
+        );
+        assert_eq!(display_name(None, "a.exe"), "A");
         assert!(is_category("Games") && !is_category("Gaming"));
     }
 }

@@ -5,6 +5,7 @@ clock, and everything it records stays on your PC.
 
 - **Dashboard**: screen time for each date of the week, your daily average compared with the
   week before, and your most used app
+- **Real app icons** next to every name
 - **Today**: the same day hour by hour, with every app you used
 - **Apps**: put each app in a category and set daily limits, for an app or a whole category
 - **One reminder** when you reach a limit. Nothing is ever blocked
@@ -43,7 +44,8 @@ yet, so install the newer version over it once; your history is kept.
 The app is designed to stay well clear of anything a cheat does. Once a second it asks
 Windows which window is in front, which program owns it, and how long ago you last used the
 keyboard, mouse or controller. These are the ordinary, read-only questions that Task Manager
-and similar tools ask.
+and similar tools ask. App icons are read from the program files on disk, like File Explorer
+does, and only while the dashboard is open.
 
 | It never does this | What it means |
 | --- | --- |

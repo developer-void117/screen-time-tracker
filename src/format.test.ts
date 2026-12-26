@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, axisTicks, clock, dayLabel, duration, isoDate, parseLimit } from "./format";
+import { addDays, axisTicks, clock, dayLabel, duration, isoDate, parseLimit, share } from "./format";
 
 describe("duration", () => {
   it("uses hours and whole minutes", () => {
@@ -12,6 +12,14 @@ describe("duration", () => {
   });
   it("never shows a negative time when clocks disagree", () => {
     expect(duration(-5)).toBe("0 min");
+  });
+});
+
+describe("share", () => {
+  it("rounds, but does not hide small parts", () => {
+    expect(share(1, 4)).toBe("25%");
+    expect(share(1, 1000)).toBe("under 1%");
+    expect(share(0, 10)).toBe("0%");
   });
 });
 

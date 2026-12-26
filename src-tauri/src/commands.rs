@@ -72,6 +72,15 @@ pub fn apps(shared: State<Shared>) -> Reply<Vec<AppUsage>> {
     shared.engine().store.all_apps(edges[0], edges[7]).map_err(text)
 }
 
+/// An app's icon as raw RGBA pixels (`ICON_SIZE` squared), or nothing if it has none.
+/// Async, so reading the file never holds up the window.
+#[tauri::command(async)]
+pub fn app_icon(shared: State<Shared>, app_id: i64) -> Reply<tauri::ipc::Response> {
+    let path = shared.engine().store.app_path(app_id).map_err(text)?;
+    let icon = path.and_then(|p| crate::platform::file_icon(&p));
+    Ok(tauri::ipc::Response::new(icon.unwrap_or_default()))
+}
+
 #[tauri::command]
 pub fn set_app_category(shared: State<Shared>, app_id: i64, category: String) -> Reply<()> {
     shared.engine().set_category(app_id, &category).map_err(text)

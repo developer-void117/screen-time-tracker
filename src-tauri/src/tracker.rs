@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::categories::{app_key, name_from_exe};
+use crate::categories::{app_key, display_name};
 use crate::platform::Foreground;
 use crate::sessionizer::{Event, Observation, Sessionizer};
 use crate::store::{Result, Store};
@@ -157,9 +157,15 @@ impl Engine {
             match event {
                 Event::Start { app, at } => {
                     let Some(seen) = seen else { continue };
-                    if self.store.app_id(&app)?.is_none() {
-                        let name = describe(&seen.path).unwrap_or_else(|| name_from_exe(&seen.exe));
-                        self.store.add_app(&app, &seen.path, &seen.exe, &name, at)?;
+                    let name = || display_name(describe(&seen.path), &seen.exe);
+                    match self.store.app_id(&app)? {
+                        None => {
+                            self.store.add_app(&app, &seen.path, &seen.exe, &name(), at)?;
+                        }
+                        Some(id) if self.store.app_path(id)?.as_deref() != Some(&seen.path) => {
+                            self.store.set_app_path(id, &seen.path, &name())?;
+                        }
+                        Some(_) => {}
                     }
                     let (id, name, category) = self.store.app_info(&app)?;
                     let session_id = self.store.start_session(id, at)?;
@@ -323,6 +329,9 @@ mod tests {
         run(&mut e, &app("C:\\Discord\\app-1.0.9002\\Discord.exe"), 20, 30);
         e.close();
         assert_eq!(seconds(&e), [("Discord".into(), 20)]);
+        // The newest folder is where its icon is.
+        let path = e.store.app_path(1).unwrap().unwrap();
+        assert!(path.contains("9002"));
     }
 
     #[test]

@@ -97,6 +97,20 @@ impl Store {
 
     fn init(conn: Connection) -> Result<Self> {
         conn.execute_batch(SCHEMA)?;
+        // Databases from before 0.3.0 do not know where an app is installed.
+        let known: bool = conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('apps') WHERE name = 'path'",
+            [],
+            |r| r.get(0),
+        )?;
+        if !known {
+            // The key is the path in lower case, unless parts of it were left out.
+            conn.execute_batch(
+                "ALTER TABLE apps ADD COLUMN path TEXT;
+                 UPDATE apps SET path = key WHERE instr(key, '\\') > 0
+                    AND instr(key, '*') = 0 AND instr(key, '\\windowsapps\\') = 0;",
+            )?;
+        }
         // Rows left behind by a crash within the first seconds of a session.
         conn.execute("DELETE FROM sessions WHERE end <= start", [])?;
         Ok(Self { conn })
@@ -113,11 +127,27 @@ impl Store {
     /// Register an app the first time it is seen; return its id.
     pub fn add_app(&self, key: &str, path: &str, exe: &str, name: &str, now: i64) -> Result<i64> {
         self.conn.execute(
-            "INSERT OR IGNORE INTO apps (key, exe, name, category, first_seen)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![key, exe, name, default_category(path, exe), now],
+            "INSERT OR IGNORE INTO apps (key, exe, name, category, first_seen, path)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![key, exe, name, default_category(path, exe), now, path],
         )?;
         Ok(self.app_id(key)?.expect("app row exists after insert"))
+    }
+
+    /// Where an app was last seen, if known.
+    pub fn app_path(&self, app_id: i64) -> Result<Option<String>> {
+        let path =
+            self.conn.query_row("SELECT path FROM apps WHERE id = ?1", [app_id], |r| r.get(0));
+        Ok(path.optional()?.flatten())
+    }
+
+    /// Remember where an app is now and what it calls itself there (after an update).
+    pub fn set_app_path(&self, app_id: i64, path: &str, name: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE apps SET path = ?2, name = ?3 WHERE id = ?1",
+            params![app_id, path, name],
+        )?;
+        Ok(())
     }
 
     /// Id, display name and category of a known app.
@@ -451,6 +481,29 @@ mod tests {
         let apps = s.all_apps(0, 1000).unwrap();
         assert_eq!(apps.iter().find(|a| a.app_id == chrome).unwrap().limit_minutes, Some(30));
         assert_eq!(s.delete_before(100).unwrap(), 0);
+    }
+
+    #[test]
+    fn databases_from_older_versions_are_upgraded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.sqlite3");
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(SCHEMA).unwrap();
+        old.execute("INSERT INTO apps (key, exe, name, category, first_seen) VALUES ('k', 'x.exe', 'X', 'Work', 0)", []).unwrap();
+        old.execute("INSERT INTO apps (key, exe, name, category, first_seen) VALUES ('c:\\y.exe', 'y.exe', 'Y', 'Work', 0)", []).unwrap();
+        drop(old);
+        for _ in 0..2 {
+            let s = Store::open(&path).unwrap();
+            let (id, name, category) = s.app_info("k").unwrap();
+            assert_eq!((name.as_str(), category.as_str()), ("X", "Work"));
+            assert_eq!(s.app_path(id).unwrap(), None);
+            assert_eq!(s.app_path(2).unwrap().as_deref(), Some("c:\\y.exe"));
+        }
+        let s = Store::open(&path).unwrap();
+        s.set_app_path(1, "C:\\x.exe", "New X").unwrap();
+        assert_eq!(s.app_path(1).unwrap().as_deref(), Some("C:\\x.exe"));
+        assert_eq!(s.app_info("k").unwrap().1, "New X");
+        assert_eq!(s.app_path(99).unwrap(), None);
     }
 
     #[test]

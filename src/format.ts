@@ -18,6 +18,12 @@ export function duration(seconds: number): string {
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
+/** "24%", and never "0%" for something that did happen. */
+export function share(part: number, whole: number): string {
+  const percent = Math.round((100 * part) / whole);
+  return percent === 0 && part > 0 ? "under 1%" : `${percent}%`;
+}
+
 /** Evenly spaced axis values from 0 to just past `max` seconds, at most 5 of them. */
 export function axisTicks(max: number): number[] {
   const steps = [1, 5, 15, 30, 60, 120, 180, 240, 360].map((m) => m * 60);

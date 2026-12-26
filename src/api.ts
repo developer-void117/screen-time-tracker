@@ -46,6 +46,8 @@ export const api = {
   day: (date: string | null) => invoke<Summary>("day_summary", { date }),
   week: (endDate: string | null) => invoke<Summary>("week_summary", { endDate }),
   apps: () => invoke<AppUsage[]>("apps"),
+  /** RGBA pixels of a square icon; empty when the app has none. */
+  appIcon: (appId: number) => invoke<ArrayBuffer>("app_icon", { appId }),
   setAppCategory: (appId: number, category: string) =>
     invoke<void>("set_app_category", { appId, category }),
   setAppLimit: (appId: number, minutes: number | null) =>

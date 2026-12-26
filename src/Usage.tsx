@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { AppIcon } from "./AppIcon";
 import { api, type AppUsage, type Summary } from "./api";
-import { addDays, CATEGORIES, clock, dayLabel, duration, isoDate } from "./format";
+import { addDays, CATEGORIES, clock, dayLabel, duration, isoDate, share } from "./format";
 import { Icon } from "./icons";
 import { colour, StackedBars, type Bar } from "./StackedBars";
 import { usePolled } from "./usePolled";
@@ -16,13 +17,7 @@ function AppList({ apps, showLimits }: { apps: AppUsage[]; showLimits: boolean }
       <ol className="apps">
         {(all ? apps : apps.slice(0, FIRST_APPS)).map((a) => (
           <li key={a.app_id}>
-            <span
-              className="avatar"
-              aria-hidden="true"
-              style={{ background: `color-mix(in srgb, ${colour(a.category)} 28%, var(--surface))` }}
-            >
-              {[...a.name][0]?.toUpperCase()}
-            </span>
+            <AppIcon app={a} />
             <div className="app-name">
               {a.name}
               <span className="muted">
@@ -73,9 +68,7 @@ function CategoryShares({ summary }: { summary: Summary }) {
               <span className="swatch" style={{ background: colour(c) }} /> {c}
             </span>
             <b>{duration(summary.by_category[c])}</b>
-            <span className="muted">
-              {Math.round((100 * summary.by_category[c]) / summary.total)}%
-            </span>
+            <span className="muted">{share(summary.by_category[c], summary.total)}</span>
           </li>
         ))}
       </ul>
@@ -101,10 +94,13 @@ function WeekTiles({ week, before }: { week: Summary; before: Summary }) {
         <h2>
           <Icon name="top" /> Most used app
         </h2>
-        <p className="figure">{top.name}</p>
+        <p className="figure with-icon">
+          <AppIcon app={top} />
+          {top.name}
+        </p>
         <p className="muted">
           <span className="swatch" style={{ background: colour(top.category) }} />{" "}
-          {duration(top.seconds)}, {Math.round((100 * top.seconds) / week.total)}% of your time
+          {duration(top.seconds)}, {share(top.seconds, week.total)} of your time
         </p>
       </section>
       <section className="card">

@@ -46,13 +46,30 @@ pub fn is_shell_exe(exe: &str) -> bool {
     .contains(&exe.to_lowercase().as_str())
 }
 
+/// Width and height of the icons from `file_icon`.
+pub const ICON_SIZE: i32 = 48;
+
+/// Turns the pixels of a Windows icon into what a web page draws: red before blue. Old icons
+/// have no transparency of their own, only a mask that is white where nothing is drawn.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn icon_to_rgba(mut pixels: Vec<u8>, mask: &[u8]) -> Vec<u8> {
+    let has_alpha = pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0);
+    for (i, p) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        p.swap(0, 2);
+        if !has_alpha {
+            p[3] = if mask.get(i * 4).is_some_and(|&m| m != 0) { 0 } else { 255 };
+        }
+    }
+    pixels
+}
+
 /// File name part of a Windows path.
 pub fn file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
 }
 
 #[cfg(windows)]
-pub use win::{Input, Watcher, file_description};
+pub use win::{Input, Watcher, file_description, file_icon};
 
 #[cfg(windows)]
 mod win {
@@ -61,7 +78,9 @@ mod win {
 
     use windows::Win32::Foundation::{CloseHandle, HWND, RECT};
     use windows::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow,
+        BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits,
+        GetMonitorInfoW, HBITMAP, HDC, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow,
+        ReleaseDC,
     };
     use windows::Win32::Storage::FileSystem::{
         GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -77,12 +96,16 @@ mod win {
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     use windows::Win32::UI::Input::XboxController::{XINPUT_GAMEPAD, XINPUT_STATE, XInputGetState};
+    use windows::Win32::UI::Shell::SHDefExtractIconW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+        DestroyIcon, FindWindowExW, GetClassNameW, GetForegroundWindow, GetIconInfo, GetWindowRect,
+        GetWindowThreadProcessId, HICON, ICONINFO,
     };
     use windows::core::{HSTRING, PWSTR, w};
 
-    use super::{Edges, Foreground, file_name, fills_monitor, is_shell_exe};
+    use super::{
+        Edges, Foreground, ICON_SIZE, file_name, fills_monitor, icon_to_rgba, is_shell_exe,
+    };
 
     /// Remembers the program behind the window in front, so a program is only asked about
     /// when the window changes, not every second.
@@ -269,6 +292,68 @@ mod win {
         }
     }
 
+    /// A program's icon as `ICON_SIZE` squared RGBA pixels, read from its file on disk like
+    /// File Explorer does. The running program is not involved.
+    pub fn file_icon(path: &str) -> Option<Vec<u8>> {
+        // Without a folder Windows would go looking for any file with this name.
+        if !path.contains('\\') {
+            return None;
+        }
+        let mut icon = HICON::default();
+        let mut info = ICONINFO::default();
+        // SAFETY: valid out pointers; the icon, both bitmaps and the screen handle are
+        // released on every path after they were obtained.
+        unsafe {
+            let size = ICON_SIZE as u32;
+            let _ = SHDefExtractIconW(&HSTRING::from(path), 0, 0, Some(&mut icon), None, size);
+            if icon.is_invalid() {
+                return None;
+            }
+            let read = GetIconInfo(icon, &mut info);
+            let _ = DestroyIcon(icon);
+            read.ok()?;
+            let screen = GetDC(None);
+            let pixels = bitmap_pixels(screen, info.hbmColor);
+            let mask = bitmap_pixels(screen, info.hbmMask);
+            ReleaseDC(None, screen);
+            let _ = DeleteObject(info.hbmColor.into());
+            let _ = DeleteObject(info.hbmMask.into());
+            Some(icon_to_rgba(pixels?, &mask?))
+        }
+    }
+
+    /// Pixels of a bitmap, top row first, 4 bytes each (blue, green, red, transparency).
+    fn bitmap_pixels(screen: HDC, bitmap: HBITMAP) -> Option<Vec<u8>> {
+        if bitmap.is_invalid() {
+            return None;
+        }
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: ICON_SIZE,
+                biHeight: -ICON_SIZE, // negative: top row first
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut pixels = vec![0u8; (ICON_SIZE * ICON_SIZE * 4) as usize];
+        // SAFETY: the buffer holds exactly the size and format described in `info`.
+        let rows = unsafe {
+            GetDIBits(
+                screen,
+                bitmap,
+                0,
+                ICON_SIZE as u32,
+                Some(pixels.as_mut_ptr().cast()),
+                &mut info,
+                DIB_RGB_COLORS,
+            )
+        };
+        (rows == ICON_SIZE).then_some(pixels)
+    }
+
     /// Time since the last keyboard, mouse or controller use. Only "when", never "what".
     pub struct Input {
         pads: [Pad; 4],
@@ -358,6 +443,16 @@ mod win {
         }
 
         #[test]
+        fn reads_a_programs_icon_from_its_file() {
+            let icon = file_icon("C:\\Windows\\explorer.exe").unwrap();
+            assert_eq!(icon.len(), (ICON_SIZE * ICON_SIZE * 4) as usize);
+            assert!(icon.as_chunks::<4>().0.iter().any(|p| p[3] == 255), "something is drawn");
+            assert!(icon.as_chunks::<4>().0.iter().any(|p| p[3] == 0), "corners are see-through");
+            assert_eq!(file_icon("C:\\no\\such\\file.exe"), None);
+            assert_eq!(file_icon("explorer.exe"), None);
+        }
+
+        #[test]
         fn a_drifting_stick_is_not_input() {
             let mut pad = XINPUT_GAMEPAD { sThumbLX: 1500, ..Default::default() };
             assert!(!in_use(&pad));
@@ -383,6 +478,10 @@ mod stub {
         None
     }
 
+    pub fn file_icon(_path: &str) -> Option<Vec<u8>> {
+        None
+    }
+
     pub struct Input;
 
     impl Input {
@@ -397,7 +496,7 @@ mod stub {
 }
 
 #[cfg(not(windows))]
-pub use stub::{Input, Watcher, file_description};
+pub use stub::{Input, Watcher, file_description, file_icon};
 
 impl Default for Input {
     fn default() -> Self {
@@ -417,6 +516,15 @@ mod tests {
         assert!(!fills_monitor(e(-8, -8, 1928, 1088), monitor)); // maximized, hidden taskbar
         assert!(!fills_monitor(e(-8, -8, 1928, 1040), monitor)); // maximized
         assert!(fills_monitor(e(1920, 0, 3840, 1080), e(1920, 0, 3840, 1080))); // 2nd monitor
+    }
+
+    #[test]
+    fn icon_pixels_become_rgba() {
+        // With its own transparency the mask is ignored.
+        assert_eq!(icon_to_rgba(vec![1, 2, 3, 128], &[255; 4]), [3, 2, 1, 128]);
+        // Without, the mask decides: white is see-through.
+        let old = vec![1, 2, 3, 0, 4, 5, 6, 0];
+        assert_eq!(icon_to_rgba(old, &[255, 255, 255, 0, 0, 0, 0, 0]), [3, 2, 1, 0, 6, 5, 4, 255]);
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AppIcon } from "./AppIcon";
 import { api } from "./api";
 import { CATEGORIES, duration, parseLimit } from "./format";
 import { colour } from "./StackedBars";
@@ -128,8 +129,13 @@ export function Apps() {
                 {shown?.map((a) => (
                   <tr key={a.app_id}>
                     <td>
-                      {a.name}
-                      <span className="muted exe">{a.exe}</span>
+                      <div className="with-icon">
+                        <AppIcon app={a} />
+                        <div>
+                          {a.name}
+                          <span className="muted exe">{a.exe}</span>
+                        </div>
+                      </div>
                     </td>
                     <td className="number">{duration(a.seconds)}</td>
                     <td className="category">

@@ -2,6 +2,18 @@
 
 Newest first.
 
+## BUG-008: Some apps had clumsy names or a share of 0%
+
+- **Symptom:** Snipping Tool was listed as "SnippingTool.exe", and a category with a few
+  seconds of use showed "0%".
+- **Root cause:** Some programs describe themselves with just their file name, and small shares
+  were rounded down to nothing.
+- **Fix:** A description that is only a file name is not used as is, and shares below 1% say
+  "under 1%". Saved names are corrected the next time the app is used.
+- **Regression test:** `readable_names_and_valid_categories` in `categories.rs` and
+  `rounds, but does not hide small parts` in `format.test.ts`.
+- **Lesson:** Data from other programs needs checking before it is shown.
+
 ## BUG-007: Big numbers wrapped and app names were cut off
 
 - **Symptom:** With the new side menu, "8 h 52 min" broke over two lines and the most used app
