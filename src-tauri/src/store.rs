@@ -50,6 +50,8 @@ pub struct SessionRow {
 
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;
+-- Safe with WAL, and spares the disk a forced flush on every save.
+PRAGMA synchronous = NORMAL;
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS apps (
     id INTEGER PRIMARY KEY,

@@ -52,7 +52,7 @@ pub fn file_name(path: &str) -> &str {
 }
 
 #[cfg(windows)]
-pub use win::{Input, file_description, foreground};
+pub use win::{Input, Watcher, file_description};
 
 #[cfg(windows)]
 mod win {
@@ -84,23 +84,54 @@ mod win {
 
     use super::{Edges, Foreground, file_name, fills_monitor, is_shell_exe};
 
-    /// The app in front, or `None` on the lock screen, the bare desktop or the taskbar.
-    pub fn foreground() -> Option<Foreground> {
-        // SAFETY: takes no arguments; a null result is handled below.
-        let hwnd = unsafe { GetForegroundWindow() };
-        if hwnd.0.is_null() {
-            return None;
+    /// Remembers the program behind the window in front, so a program is only asked about
+    /// when the window changes, not every second.
+    #[derive(Default)]
+    pub struct Watcher {
+        last: Option<(isize, u32, String)>,
+    }
+
+    impl Watcher {
+        /// The app in front, or `None` on the lock screen, the bare desktop or the taskbar.
+        pub fn foreground(&mut self) -> Option<Foreground> {
+            // SAFETY: takes no arguments; a null result is handled below.
+            let hwnd = unsafe { GetForegroundWindow() };
+            if hwnd.0.is_null() {
+                return None;
+            }
+            let window = hwnd.0 as isize;
+            let pid = window_pid(hwnd)?;
+            let path = match &self.last {
+                Some((w, p, path)) if (*w, *p) == (window, pid) => path.clone(),
+                _ => {
+                    let (path, keep) = app_path(hwnd, pid)?;
+                    if keep {
+                        self.last = Some((window, pid, path.clone()));
+                    }
+                    path
+                }
+            };
+            describe(hwnd, path)
         }
+    }
+
+    /// Exe path of the app that owns a window, and whether it can be remembered.
+    fn app_path(hwnd: HWND, pid: u32) -> Option<(String, bool)> {
         if ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"]
             .contains(&class_name(hwnd).as_str())
         {
             return None;
         }
-        let mut path = process_path(window_pid(hwnd)?)?;
+        let path = process_path(pid)?;
         if file_name(&path).eq_ignore_ascii_case("ApplicationFrameHost.exe") {
-            // Store apps are drawn inside a shared host window; the real app owns the child.
-            path = process_path(hosted_pid(hwnd)?)?;
+            // Store apps are drawn inside a shared host window; the real app owns the child,
+            // which can change while the host window stays.
+            return Some((process_path(hosted_pid(hwnd)?)?, false));
         }
+        Some((path, true))
+    }
+
+    fn describe(hwnd: HWND, path: String) -> Option<Foreground> {
         let exe = file_name(&path).to_string();
         if is_shell_exe(&exe) {
             return None;
@@ -339,8 +370,13 @@ mod win {
 #[cfg(not(windows))]
 mod stub {
     /// No app is ever seen outside Windows.
-    pub fn foreground() -> Option<super::Foreground> {
-        None
+    #[derive(Default)]
+    pub struct Watcher;
+
+    impl Watcher {
+        pub fn foreground(&mut self) -> Option<super::Foreground> {
+            None
+        }
     }
 
     pub fn file_description(_path: &str) -> Option<String> {
@@ -361,7 +397,7 @@ mod stub {
 }
 
 #[cfg(not(windows))]
-pub use stub::{Input, file_description, foreground};
+pub use stub::{Input, Watcher, file_description};
 
 impl Default for Input {
     fn default() -> Self {

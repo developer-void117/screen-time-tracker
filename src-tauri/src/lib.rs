@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use chrono::{Local, Utc};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, WindowEvent, Wry};
+use tauri::{AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_notification::NotificationExt;
 
 use store::Store;
@@ -54,12 +54,26 @@ pub(crate) fn set_paused(app: &AppHandle, paused: bool) {
     }
 }
 
+/// Bring the dashboard to the front. It only exists while open: the web engine behind it
+/// needs far more memory than the tracker itself.
 fn show_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
+    let app = app.clone();
+    // Creating a window inside an event handler can deadlock on Windows, a thread cannot.
+    std::thread::spawn(move || {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+            return;
+        }
+        let config = &app.config().app.windows[0];
+        let window = WebviewWindowBuilder::from_config(&app, config).and_then(|w| w.build());
+        match window {
+            Ok(window) => {
+                let _ = window.set_focus();
+            }
+            Err(e) => notify(&app, "Could not open the dashboard", &e.to_string()),
+        }
+    });
 }
 
 fn notify(app: &AppHandle, title: &str, body: &str) {
@@ -70,16 +84,19 @@ fn notify(app: &AppHandle, title: &str, body: &str) {
 fn spawn_tracker(app: AppHandle, shared: Shared) {
     std::thread::spawn(move || {
         let mut input = platform::Input::new();
+        let mut watcher = platform::Watcher::default();
         let mut last_limit_check = Instant::now();
         loop {
-            let seen = platform::foreground();
-            let idle = input.idle_secs();
-            shared.engine().tick(
-                Utc::now().timestamp(),
-                seen.as_ref(),
-                idle,
-                platform::file_description,
-            );
+            if !shared.engine().paused() {
+                let seen = watcher.foreground();
+                let idle = input.idle_secs();
+                shared.engine().tick(
+                    Utc::now().timestamp(),
+                    seen.as_ref(),
+                    idle,
+                    platform::file_description,
+                );
+            }
             if last_limit_check.elapsed() >= Duration::from_secs(60) {
                 last_limit_check = Instant::now();
                 let today = Local::now().date_naive();
@@ -133,10 +150,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Closing the window keeps tracking in the tray; say so the first time.
-fn hide_to_tray(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.hide();
-    }
+fn tray_hint(app: &AppHandle) {
     let first_time = {
         let shared = app.state::<Shared>();
         let engine = shared.engine();
@@ -177,9 +191,8 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                hide_to_tray(window.app_handle());
+            if let WindowEvent::CloseRequested { .. } = event {
+                tray_hint(window.app_handle());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -200,9 +213,10 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("could not start Screen Time Tracker")
-        .run(|app, event| {
-            if let RunEvent::Exit = event {
-                app.state::<Shared>().engine().close();
-            }
+        .run(|app, event| match event {
+            // No code: the last window closed. Only Quit in the tray ends the app.
+            RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            RunEvent::Exit => app.state::<Shared>().engine().close(),
+            _ => {}
         });
 }

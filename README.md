@@ -74,6 +74,19 @@ which shows the window, if your PC does not have it.
 - **Games** are recognised by the folder their launcher installs into (Steam, Epic, Riot, Xbox
   and others) or by name. If a guess is wrong, change it on the Apps page.
 
+## Resource use
+
+Measured on a 16-core Windows 11 PC with a development build, running next to a game:
+
+| | Processor | Memory |
+| --- | --- | --- |
+| Tracking, dashboard closed | too little to measure over 45 seconds | about 3 to 8 MB |
+| Dashboard open | only while you look at it | about 160 MB, given back when you close it |
+
+The dashboard is a web page, and the web engine that draws it needs most of that memory. So
+it only exists while the window is open. A program is looked up when the window in front
+changes, not every second.
+
 ## Limitations
 
 - Windows only.

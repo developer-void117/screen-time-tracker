@@ -2,6 +2,16 @@
 
 Newest first.
 
+## BUG-005: The app used 163 MB of memory with its window closed
+
+- **Symptom:** Seven web engine processes kept running while the app only sat in the tray.
+- **Root cause:** The window was created hidden at startup, and closing it only hid it again.
+- **Fix:** The window is created when opened and really closed when closed. The app itself
+  keeps running until Quit. Memory in the tray went from 163 MB to about 3 MB.
+- **Regression test:** None automated. Checked by opening, closing and reopening the window
+  while counting web engine processes: 0, 1, 0, 1, 0.
+- **Lesson:** A hidden window costs as much as a visible one. Measure all child processes.
+
 ## BUG-004: The dashboard said "1 min more than the week before (0%)"
 
 - **Symptom:** A tiny difference was shown as an increase of 0%.
