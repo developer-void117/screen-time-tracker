@@ -1,3 +1,4 @@
+import { Accent } from "./Accent";
 import { AppIcon } from "./AppIcon";
 import { api } from "./api";
 import { addDays, dayLabel, duration } from "./format";
@@ -73,7 +74,7 @@ export function AppPage(props: {
       ) : (
         <>
           <div className="tiles">
-            <section className="card accent">
+            <Accent app={app}>
               <h2>
                 <Icon name="total" /> Last 30 days
               </h2>
@@ -81,7 +82,7 @@ export function AppPage(props: {
               <p>
                 Used on {used.length} {used.length === 1 ? "day" : "days"}
               </p>
-            </section>
+            </Accent>
             <section className="card">
               <h2>
                 <Icon name="average" /> On a day you use it

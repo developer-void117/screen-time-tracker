@@ -272,7 +272,6 @@ pub fn run() {
             commands::set_break_minutes,
             commands::set_weekly_summary,
             commands::set_theme,
-            commands::set_accent,
             commands::set_paused,
             commands::set_autostart,
             commands::status,

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { api, type Status } from "./api";
 import { AppIcon } from "./AppIcon";
 import { OpenApp } from "./AppLink";
@@ -75,7 +75,7 @@ export default function App() {
           <img src="/icon.svg" alt="" width={32} height={32} />
           <span>Screen Time</span>
         </div>
-        <nav>
+        <nav style={{ "--page-index": PAGES.indexOf(page) } as CSSProperties}>
           {PAGES.map((p) => (
             <button
               key={p}
@@ -95,16 +95,18 @@ export default function App() {
       </aside>
       <main>
         <OpenApp value={(id) => show({ ...view, app: id })}>
-          {app !== null ? (
-            <AppPage appId={app} back={() => show({ ...view, app: null })} openDay={openDay} />
-          ) : (
-            <>
-              {page === "Dashboard" && <Usage key="week" range="week" {...usage} />}
-              {page === "Today" && <Usage key="day" range="day" {...usage} />}
-              {page === "Apps" && <Apps />}
-              {page === "Settings" && <SettingsPage onChange={() => void status.reload()} />}
-            </>
-          )}
+          <div className="page" key={`${page} ${app}`}>
+            {app !== null ? (
+              <AppPage appId={app} back={() => show({ ...view, app: null })} openDay={openDay} />
+            ) : (
+              <>
+                {page === "Dashboard" && <Usage key="week" range="week" {...usage} />}
+                {page === "Today" && <Usage key="day" range="day" {...usage} />}
+                {page === "Apps" && <Apps />}
+                {page === "Settings" && <SettingsPage onChange={() => void status.reload()} />}
+              </>
+            )}
+          </div>
         </OpenApp>
       </main>
     </div>

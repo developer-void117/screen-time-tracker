@@ -5,7 +5,7 @@ clock, and everything it records stays on your PC.
 
 - **Dashboard**: screen time for each date of the week, your daily average compared with the
   week before, and your most used app
-- **Real app icons** next to every name
+- **Real app icons** next to every name, and a banner in the colours of your most used app
 - **Today**: the day hour by hour, compared with yesterday, with your longest stretch without a
   break. Point at a bar to see the apps behind it
 - **Your day**: a strip that shows which app you used when
@@ -18,7 +18,7 @@ clock, and everything it records stays on your PC.
 - **Weekly summary** in one notification when a new week starts
 - **Background time**: how long apps were open behind the one you used, kept apart from your
   screen time
-- **Light and dark** look, or the same as Windows, with a choice of highlight colour
+- **Light and dark** look, or the same as Windows
 - **Updates** when you ask for them, with one button
 - **Pause, export to a spreadsheet, or clear your history** whenever you like
 

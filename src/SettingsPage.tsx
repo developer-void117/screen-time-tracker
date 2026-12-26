@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { api, type Accent, type Theme } from "./api";
+import { api, type Theme } from "./api";
 import { addDays, duration, isoDate } from "./format";
 import { Updates } from "./Updates";
 import { usePolled } from "./usePolled";
@@ -11,13 +11,6 @@ const THEMES: [Theme, string][] = [
   ["system", "Same as Windows"],
   ["light", "Light"],
   ["dark", "Dark"],
-];
-
-const ACCENTS: [Accent, string][] = [
-  ["violet", "Violet"],
-  ["blue", "Blue"],
-  ["green", "Green"],
-  ["pink", "Pink"],
 ];
 
 export function SettingsPage({ onChange }: { onChange: () => void }) {
@@ -95,29 +88,6 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
                     })
                   }
                 />
-                {label}
-              </label>
-            ))}
-          </span>
-        </fieldset>
-        <fieldset className="setting">
-          <legend>Highlight colour</legend>
-          <span className="choices">
-            {ACCENTS.map(([accent, label]) => (
-              <label key={accent}>
-                <input
-                  type="radio"
-                  name="accent"
-                  checked={data.accent === accent}
-                  onChange={() =>
-                    void run(async () => {
-                      await api.setAccent(accent);
-                      document.documentElement.dataset.accent = accent;
-                      return null;
-                    })
-                  }
-                />
-                <span className="swatch accent-swatch" data-accent={accent} />
                 {label}
               </label>
             ))}

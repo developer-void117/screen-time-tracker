@@ -199,15 +199,10 @@ pub struct Settings {
     weekly_summary: bool,
     /// "system", "light" or "dark".
     theme: String,
-    /// One of `ACCENTS`.
-    accent: String,
     paused: bool,
     autostart: bool,
     version: String,
 }
-
-/// The highlight colours to choose from; App.css has their shades. The first is the default.
-const ACCENTS: [&str; 4] = ["violet", "blue", "green", "pink"];
 
 #[tauri::command]
 pub fn get_settings(app: AppHandle, shared: State<Shared>) -> Reply<Settings> {
@@ -219,7 +214,6 @@ pub fn get_settings(app: AppHandle, shared: State<Shared>) -> Reply<Settings> {
         break_minutes: engine.break_minutes(),
         weekly_summary: engine.weekly_summary().map_err(text)?,
         theme: engine.store.setting("theme").map_err(text)?.unwrap_or("system".into()),
-        accent: engine.store.setting("accent").map_err(text)?.unwrap_or(ACCENTS[0].into()),
         paused: engine.paused(),
         autostart,
         version,
@@ -258,14 +252,6 @@ pub fn set_theme(window: WebviewWindow, shared: State<Shared>, theme: String) ->
     window.set_theme(crate::theme(&theme)).map_err(text)?;
     crate::colour_title_bar(&window.as_ref().window());
     Ok(())
-}
-
-#[tauri::command]
-pub fn set_accent(shared: State<Shared>, accent: String) -> Reply<()> {
-    if !ACCENTS.contains(&accent.as_str()) {
-        return Err(format!("unknown colour: {accent}"));
-    }
-    shared.engine().store.set_setting("accent", &accent).map_err(text)
 }
 
 #[tauri::command]

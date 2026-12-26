@@ -1,11 +1,13 @@
 import { useState } from "react";
+import { Accent } from "./Accent";
 import { AppIcon } from "./AppIcon";
 import { AppLink } from "./AppLink";
 import { api, type AppUsage, type Bucket, type Summary } from "./api";
-import { addDays, CATEGORIES, clock, colour, dayLabel, duration, isoDate, share } from "./format";
+import { addDays, clock, colour, dayLabel, duration, isoDate, share } from "./format";
 import { Icon } from "./icons";
 import { CountUp } from "./CountUp";
 import { Limits } from "./Limits";
+import { Ring } from "./Ring";
 import { StackedBars, type Bar } from "./StackedBars";
 import { Timeline } from "./Timeline";
 import { usePolled } from "./usePolled";
@@ -47,32 +49,6 @@ function AppList({ apps }: { apps: AppUsage[] }) {
   );
 }
 
-/** Each category's share of the time, as one bar and in words. */
-function CategoryShares({ summary }: { summary: Summary }) {
-  const used = CATEGORIES.filter((c) => (summary.by_category[c] ?? 0) > 0);
-  return (
-    <section className="card">
-      <h2>Where your time went</h2>
-      <div className="shares" aria-hidden="true">
-        {used.map((c) => (
-          <span key={c} style={{ flexGrow: summary.by_category[c], background: colour(c) }} />
-        ))}
-      </div>
-      <ul className="totals">
-        {used.map((c) => (
-          <li key={c}>
-            <span className="muted">
-              <span className="swatch" style={{ background: colour(c) }} /> {c}
-            </span>
-            <b>{duration(summary.by_category[c])}</b>
-            <span className="muted">{share(summary.by_category[c], summary.total)}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 /** The week at a glance: daily average against the week before, top app and total. */
 function WeekTiles({ week, before }: { week: Summary; before: Summary }) {
   const now = Date.now() / 1000;
@@ -80,7 +56,7 @@ function WeekTiles({ week, before }: { week: Summary; before: Summary }) {
   const top = week.apps[0];
   return (
     <div className="tiles">
-      <section className="card accent">
+      <Accent app={top}>
         <h2>
           <Icon name="average" /> Average per day
         </h2>
@@ -88,7 +64,7 @@ function WeekTiles({ week, before }: { week: Summary; before: Summary }) {
           <CountUp key={week.from} seconds={average ?? 0} />
         </p>
         <p>{comparison(average, averagePerDay(before.buckets, now))}</p>
-      </section>
+      </Accent>
       <section className="card">
         <h2>
           <Icon name="top" /> Most used app
@@ -122,7 +98,7 @@ function DayBanner({ day, today }: { day: Summary; today: boolean }) {
   const top = day.apps[0];
   const than = today ? "yesterday by this time" : "the day before";
   return (
-    <section className="card accent banner">
+    <Accent app={top} className="banner">
       <div className="banner-total">
         <h2>
           <Icon name="Today" /> Total screen time
@@ -159,7 +135,7 @@ function DayBanner({ day, today }: { day: Summary; today: boolean }) {
           </div>
         </>
       )}
-    </section>
+    </Accent>
   );
 }
 
@@ -276,7 +252,7 @@ export function Usage(props: {
           <div className="columns">
             <div>
               {limits && <Limits day={data} {...limits} />}
-              <CategoryShares summary={data} />
+              <Ring summary={data} />
               {data.background.length > 0 && (
                 <section className="card">
                   <h2>Open in the background</h2>

@@ -58,7 +58,6 @@ export interface Summary {
 }
 
 export type Theme = "system" | "light" | "dark";
-export type Accent = "violet" | "blue" | "green" | "pink";
 
 export interface Settings {
   idle_minutes: number;
@@ -66,7 +65,6 @@ export interface Settings {
   break_minutes: number;
   weekly_summary: boolean;
   theme: Theme;
-  accent: Accent;
   paused: boolean;
   autostart: boolean;
   version: string;
@@ -107,7 +105,6 @@ export const api = {
   setBreakMinutes: (minutes: number) => invoke<void>("set_break_minutes", { minutes }),
   setWeeklySummary: (enabled: boolean) => invoke<void>("set_weekly_summary", { enabled }),
   setTheme: (theme: Theme) => invoke<void>("set_theme", { theme }),
-  setAccent: (accent: Accent) => invoke<void>("set_accent", { accent }),
   setPaused: (paused: boolean) => invoke<void>("set_paused", { paused }),
   setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
   status: () => invoke<Status>("status"),
