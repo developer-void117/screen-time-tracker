@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use chrono::{Days, Local, NaiveDate, Utc};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent, Wry};
+use tauri::{AppHandle, Manager, RunEvent, Theme, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_notification::NotificationExt;
 
 use store::Store;
@@ -55,6 +55,15 @@ pub(crate) fn set_paused(app: &AppHandle, paused: bool) {
     }
 }
 
+/// The look chosen in Settings; `None` follows Windows.
+pub(crate) fn theme(name: &str) -> Option<Theme> {
+    match name {
+        "light" => Some(Theme::Light),
+        "dark" => Some(Theme::Dark),
+        _ => None,
+    }
+}
+
 /// Bring the dashboard to the front. It only exists while open: the web engine behind it
 /// needs far more memory than the tracker itself.
 fn show_window(app: &AppHandle) {
@@ -67,7 +76,10 @@ fn show_window(app: &AppHandle) {
             return;
         }
         let config = &app.config().app.windows[0];
-        let window = WebviewWindowBuilder::from_config(&app, config).and_then(|w| w.build());
+        let look = app.state::<Shared>().engine().store.setting("theme");
+        let look = theme(&look.ok().flatten().unwrap_or_default());
+        let window = WebviewWindowBuilder::from_config(&app, config)
+            .and_then(|window| window.theme(look).build());
         match window {
             Ok(window) => {
                 let _ = window.set_focus();
@@ -244,6 +256,7 @@ pub fn run() {
             commands::set_idle_minutes,
             commands::set_break_minutes,
             commands::set_weekly_summary,
+            commands::set_theme,
             commands::set_paused,
             commands::set_autostart,
             commands::status,

@@ -1,11 +1,17 @@
 import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { api } from "./api";
+import { api, type Theme } from "./api";
 import { addDays, duration, isoDate } from "./format";
 import { Updates } from "./Updates";
 import { usePolled } from "./usePolled";
 
 const BREAK_CHOICES = [30, 45, 60, 90, 120, 180, 240];
+
+const THEMES: [Theme, string][] = [
+  ["system", "Same as Windows"],
+  ["light", "Light"],
+  ["dark", "Dark"],
+];
 
 export function SettingsPage({ onChange }: { onChange: () => void }) {
   const { data, error, reload } = usePolled(api.settings);
@@ -62,6 +68,30 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
           <p className={message && !message.bad ? "message" : "problem"}>{message?.text ?? error}</p>
         )}
       </div>
+      <section className="card">
+        <h2>Appearance</h2>
+        <fieldset className="setting">
+          <legend>Colours of the app</legend>
+          <span className="choices">
+            {THEMES.map(([theme, label]) => (
+              <label key={theme}>
+                <input
+                  type="radio"
+                  name="theme"
+                  checked={data.theme === theme}
+                  onChange={() =>
+                    void run(async () => {
+                      await api.setTheme(theme);
+                      return null;
+                    })
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </span>
+        </fieldset>
+      </section>
       <section className="card">
         <h2>Tracking</h2>
         <label className="setting">

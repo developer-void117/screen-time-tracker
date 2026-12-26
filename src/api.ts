@@ -28,11 +28,14 @@ export interface Summary {
   buckets: Bucket[];
 }
 
+export type Theme = "system" | "light" | "dark";
+
 export interface Settings {
   idle_minutes: number;
   /** 0 is off. */
   break_minutes: number;
   weekly_summary: boolean;
+  theme: Theme;
   paused: boolean;
   autostart: boolean;
   version: string;
@@ -64,6 +67,7 @@ export const api = {
   setIdleMinutes: (minutes: number) => invoke<void>("set_idle_minutes", { minutes }),
   setBreakMinutes: (minutes: number) => invoke<void>("set_break_minutes", { minutes }),
   setWeeklySummary: (enabled: boolean) => invoke<void>("set_weekly_summary", { enabled }),
+  setTheme: (theme: Theme) => invoke<void>("set_theme", { theme }),
   setPaused: (paused: boolean) => invoke<void>("set_paused", { paused }),
   setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
   status: () => invoke<Status>("status"),

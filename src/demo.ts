@@ -7,8 +7,9 @@ const settings: Settings = {
   idle_minutes: 5,
   break_minutes: 120,
   weekly_summary: true,
+  theme: "system",
   paused: false, autostart: true,
-  version: "0.4.0",
+  version: "0.5.0",
 };
 const limits: Record<string, number> = { Games: 120 };
 
@@ -127,6 +128,9 @@ export function install() {
       case "set_weekly_summary":
         settings.weekly_summary = args.enabled;
         return;
+      case "set_theme":
+        settings.theme = args.theme;
+        return;
       case "set_paused":
         settings.paused = args.paused;
         return;
@@ -134,7 +138,7 @@ export function install() {
         settings.autostart = args.enabled;
         return;
       case "check_for_update":
-        return "0.5.0";
+        return "0.6.0";
       case "status":
         return {
           tracking: !settings.paused,

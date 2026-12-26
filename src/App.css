@@ -538,6 +538,42 @@ h2 + .setting {
 .setting > :last-child {
   flex: none;
 }
+fieldset.setting {
+  margin: 0;
+  padding-inline: 0;
+  border-width: 0;
+}
+fieldset legend {
+  float: left;
+  padding: 0;
+}
+.choices {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+  padding: 4px;
+  background: var(--slot);
+  border-radius: 10px;
+}
+.choices label {
+  padding: 5px 14px;
+  color: var(--ink-2);
+  border-radius: 7px;
+}
+.choices label:has(:checked) {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.choices label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+.choices input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
 .dates {
   display: flex;
   flex-wrap: wrap;

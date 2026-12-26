@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Days, Local, NaiveDate};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_updater::UpdaterExt;
 
@@ -114,6 +114,8 @@ pub struct Settings {
     /// 0 is off.
     break_minutes: i64,
     weekly_summary: bool,
+    /// "system", "light" or "dark".
+    theme: String,
     paused: bool,
     autostart: bool,
     version: String,
@@ -128,6 +130,7 @@ pub fn get_settings(app: AppHandle, shared: State<Shared>) -> Reply<Settings> {
         idle_minutes: engine.idle_minutes(),
         break_minutes: engine.break_minutes(),
         weekly_summary: engine.weekly_summary().map_err(text)?,
+        theme: engine.store.setting("theme").map_err(text)?.unwrap_or("system".into()),
         paused: engine.paused(),
         autostart,
         version,
@@ -154,6 +157,16 @@ pub fn set_break_minutes(shared: State<Shared>, minutes: i64) -> Reply<()> {
 #[tauri::command]
 pub fn set_weekly_summary(shared: State<Shared>, enabled: bool) -> Reply<()> {
     shared.engine().set_weekly_summary(enabled).map_err(text)
+}
+
+/// Light, dark or the same as Windows, for the page and the title bar.
+#[tauri::command]
+pub fn set_theme(window: WebviewWindow, shared: State<Shared>, theme: String) -> Reply<()> {
+    if !["system", "light", "dark"].contains(&theme.as_str()) {
+        return Err(format!("unknown theme: {theme}"));
+    }
+    shared.engine().store.set_setting("theme", &theme).map_err(text)?;
+    window.set_theme(crate::theme(&theme)).map_err(text)
 }
 
 #[tauri::command]
