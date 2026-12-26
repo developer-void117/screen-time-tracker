@@ -69,10 +69,11 @@ pub fn file_name(path: &str) -> &str {
 }
 
 #[cfg(windows)]
-pub use win::{Input, Watcher, file_description, file_icon};
+pub use win::{Input, Watcher, file_description, file_icon, running_exes};
 
 #[cfg(windows)]
 mod win {
+    use std::collections::HashSet;
     use std::ffi::c_void;
     use std::time::{Duration, Instant};
 
@@ -209,21 +210,33 @@ mod win {
     }
 
     fn snapshot_exe(pid: u32) -> Option<String> {
+        each_process(|id, exe| (id == pid).then_some(exe))
+    }
+
+    /// Lower-case exe names of everything that runs, from the public process list. No program
+    /// is opened for this.
+    pub fn running_exes() -> HashSet<String> {
+        let mut names = HashSet::new();
+        each_process(|_, exe| {
+            names.insert(exe.to_lowercase());
+            None::<()>
+        });
+        names
+    }
+
+    /// Go through the public process list until `look` returns something.
+    fn each_process<T>(mut look: impl FnMut(u32, String) -> Option<T>) -> Option<T> {
         let mut entry =
             PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-        // SAFETY: reads the public process list; `entry` has its size set as required and the
-        // snapshot handle is closed on every path.
+        // SAFETY: `entry` has its size set as required and the snapshot handle is closed.
         unsafe {
             let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
             let mut found = None;
             let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
-            while more {
-                if entry.th32ProcessID == pid {
-                    let name = entry.szExeFile;
-                    let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
-                    found = Some(String::from_utf16_lossy(&name[..len]));
-                    break;
-                }
+            while more && found.is_none() {
+                let name = entry.szExeFile;
+                let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+                found = look(entry.th32ProcessID, String::from_utf16_lossy(&name[..len]));
                 more = Process32NextW(snapshot, &mut entry).is_ok();
             }
             let _ = CloseHandle(snapshot);
@@ -440,6 +453,7 @@ mod win {
             assert!(path.to_lowercase().ends_with(".exe"));
             // The fallback must agree with the main route.
             assert_eq!(snapshot_exe(pid).unwrap(), file_name(&path));
+            assert!(running_exes().contains(&file_name(&path).to_lowercase()));
         }
 
         #[test]
@@ -482,6 +496,10 @@ mod stub {
         None
     }
 
+    pub fn running_exes() -> std::collections::HashSet<String> {
+        Default::default()
+    }
+
     pub struct Input;
 
     impl Input {
@@ -496,7 +514,7 @@ mod stub {
 }
 
 #[cfg(not(windows))]
-pub use stub::{Input, Watcher, file_description, file_icon};
+pub use stub::{Input, Watcher, file_description, file_icon, running_exes};
 
 impl Default for Input {
     fn default() -> Self {

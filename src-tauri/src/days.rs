@@ -1,6 +1,6 @@
 //! Local-day and hour edges as unix seconds, right on days when the clocks change.
 
-use chrono::{DateTime, Days, Duration, Months, NaiveDate, NaiveTime, TimeZone};
+use chrono::{DateTime, Datelike, Days, Duration, Months, NaiveDate, NaiveTime, TimeZone};
 
 /// History older than this is deleted.
 const MONTHS_KEPT: u32 = 2;
@@ -8,6 +8,11 @@ const MONTHS_KEPT: u32 = 2;
 /// The oldest day whose history is kept.
 pub fn first_day_kept(today: NaiveDate) -> NaiveDate {
     today - Months::new(MONTHS_KEPT)
+}
+
+/// Monday of the week a day is in.
+pub fn monday(day: NaiveDate) -> NaiveDate {
+    day - Days::new(day.weekday().num_days_from_monday().into())
 }
 
 /// First moment of a local day. Where the clocks skip midnight, the first time that exists.
@@ -53,6 +58,13 @@ mod tests {
         assert_eq!(first_day_kept(day(2026, 12, 26)), day(2026, 10, 26));
         assert_eq!(first_day_kept(day(2027, 1, 15)), day(2026, 11, 15));
         assert_eq!(first_day_kept(day(2027, 4, 30)), day(2027, 2, 28)); // no 30 February
+    }
+
+    #[test]
+    fn weeks_start_on_monday() {
+        assert_eq!(monday(day(2026, 12, 26)), day(2026, 12, 21));
+        assert_eq!(monday(day(2026, 12, 28)), day(2026, 12, 28));
+        assert_eq!(monday(day(2027, 1, 3)), day(2026, 12, 28));
     }
 
     #[test]

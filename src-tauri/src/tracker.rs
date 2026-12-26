@@ -3,15 +3,21 @@
 //!
 //! `Engine` never reads the clock or Windows itself, so tests drive it with made-up times.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
+use crate::breaks::BreakTimer;
 use crate::categories::{app_key, display_name};
-use crate::platform::Foreground;
+use crate::platform::{Foreground, is_shell_exe};
 use crate::sessionizer::{Event, Observation, Sessionizer};
 use crate::store::{Result, Store};
 
 /// Default minutes without input before the user counts as away.
 pub const DEFAULT_IDLE_MINUTES: u64 = 5;
+/// Default minutes of use before a break reminder.
+const DEFAULT_BREAK_MINUTES: i64 = 120;
+/// Always running or not really open, so their background time would mean nothing.
+const NEVER_BACKGROUND: [&str; 4] =
+    ["explorer.exe", "systemsettings.exe", "applicationframehost.exe", "screen-time-tracker.exe"];
 /// The open session's end is written at most this often (seconds).
 const WRITE_EVERY: i64 = 5;
 
@@ -42,6 +48,8 @@ pub struct Engine {
     current: Option<Current>,
     paused: bool,
     last_error: Option<String>,
+    breaks: BreakTimer,
+    break_minutes: i64,
 }
 
 impl Engine {
@@ -50,7 +58,13 @@ impl Engine {
             .setting("idle_minutes")?
             .and_then(|v| v.parse().ok())
             .unwrap_or(DEFAULT_IDLE_MINUTES);
+        let break_minutes = store
+            .setting("break_minutes")?
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(DEFAULT_BREAK_MINUTES);
         Ok(Self {
+            breaks: BreakTimer::default(),
+            break_minutes,
             store,
             sessionizer: Sessionizer::new(minutes * 60),
             current: None,
@@ -68,6 +82,26 @@ impl Engine {
         self.store.set_setting("idle_minutes", &minutes.to_string())?;
         self.sessionizer.idle_limit_secs = minutes * 60;
         Ok(())
+    }
+
+    /// Minutes of use before a break reminder; 0 is off.
+    pub fn break_minutes(&self) -> i64 {
+        self.break_minutes
+    }
+
+    pub fn set_break_minutes(&mut self, minutes: i64) -> Result<()> {
+        self.store.set_setting("break_minutes", &minutes.to_string())?;
+        self.break_minutes = minutes;
+        Ok(())
+    }
+
+    /// Whether the weekly summary is wanted.
+    pub fn weekly_summary(&self) -> Result<bool> {
+        Ok(self.store.setting("weekly_summary")?.as_deref() != Some("0"))
+    }
+
+    pub fn set_weekly_summary(&self, on: bool) -> Result<()> {
+        self.store.set_setting("weekly_summary", if on { "1" } else { "0" })
     }
 
     /// Change an app's category, also for the session being recorded.
@@ -130,6 +164,63 @@ impl Engine {
                 self.last_error = Some(e.to_string());
             }
         }
+    }
+
+    /// The break reminder to show after a look at the PC, if one is due.
+    pub fn break_reminder(
+        &mut self,
+        now: i64,
+        seen: Option<&Foreground>,
+        idle_secs: u64,
+    ) -> Option<String> {
+        let present = seen.map(|f| if f.fullscreen { now } else { now - idle_secs as i64 });
+        let length = self.breaks.observe(now, present, self.break_minutes * 60)?;
+        Some(format!(
+            "You have been at the screen for {} without a break.",
+            minutes_text(length / 60)
+        ))
+    }
+
+    /// Add `seconds` of background time to every known app that is running (`running` holds
+    /// lower-case exe names) while another app is in use.
+    pub fn add_background(&self, day: &str, running: &HashSet<String>, seconds: i64) -> Result<()> {
+        let Some(current) = &self.current else { return Ok(()) };
+        let known = self.store.app_exes()?;
+        // Programs are told apart by exe name here, so each name counts only once.
+        let mut done: HashSet<String> = NEVER_BACKGROUND.iter().map(|e| e.to_string()).collect();
+        done.extend(known.iter().filter(|a| a.0 == current.app_id).map(|a| a.1.to_lowercase()));
+        let behind: Vec<i64> = known
+            .into_iter()
+            .map(|(id, exe)| (id, exe.to_lowercase()))
+            .filter(|(_, exe)| running.contains(exe) && !is_shell_exe(exe))
+            .filter(|(_, exe)| done.insert(exe.clone()))
+            .map(|(id, _)| id)
+            .collect();
+        self.store.add_background(day, &behind, seconds)
+    }
+
+    /// Last week in one line, once per week and only if anything was recorded. `week` names
+    /// the current week; `edges` are the starts of the two weeks before it and of this one.
+    pub fn new_weekly_summary(&self, week: &str, edges: [i64; 3]) -> Result<Option<String>> {
+        if self.store.setting("summary_sent")?.as_deref() == Some(week) {
+            return Ok(None);
+        }
+        self.store.set_setting("summary_sent", week)?;
+        let last = self.store.usage_by_app(edges[1], edges[2])?;
+        let total: i64 = last.iter().map(|a| a.seconds).sum();
+        if !self.weekly_summary()? || total < 60 {
+            return Ok(None);
+        }
+        let before = self.store.usage_by_app(edges[0], edges[1])?;
+        let before: i64 = before.iter().map(|a| a.seconds).sum();
+        let change = (total - before) / 60;
+        let compared = match change {
+            _ if before == 0 => String::new(),
+            0 => ", the same as the week before".to_string(),
+            c if c > 0 => format!(", {} more than the week before", minutes_text(c)),
+            c => format!(", {} less than the week before", minutes_text(-c)),
+        };
+        Ok(Some(format!("{}{compared}. Most used: {}.", minutes_text(total / 60), last[0].name)))
     }
 
     /// End the open session (pause, quit).
@@ -355,6 +446,71 @@ mod tests {
         assert_eq!(e.last_error(), None);
         e.close();
         assert_eq!(seconds(&e), [("A".into(), 10)]);
+    }
+
+    #[test]
+    fn background_time_goes_to_running_apps_that_are_not_in_front() {
+        let mut e = engine();
+        run(&mut e, &app("C:\\Discord.exe"), 0, 10);
+        run(&mut e, &app("C:\\old\\code.exe"), 11, 20);
+        run(&mut e, &app("C:\\code.exe"), 21, 30);
+        run(&mut e, &app("C:\\Windows\\explorer.exe"), 31, 40);
+        run(&mut e, &app("C:\\closed.exe"), 41, 50);
+        run(&mut e, &app("C:\\game.exe"), 51, 60);
+        let running: HashSet<String> =
+            ["discord.exe", "code.exe", "explorer.exe", "game.exe", "never-used.exe"]
+                .map(String::from)
+                .into();
+        e.add_background("2026-12-26", &running, 60).unwrap();
+        let behind = |e: &Engine| -> Vec<(String, i64)> {
+            let apps = e.store.background_by_app("2026-12-26", "2026-12-26").unwrap();
+            apps.into_iter().map(|a| (a.name, a.seconds)).collect()
+        };
+        assert_eq!(behind(&e), [("Code".into(), 60), ("Discord".into(), 60)]);
+        // Nobody at the PC: nothing is added.
+        e.close();
+        e.add_background("2026-12-26", &running, 60).unwrap();
+        assert_eq!(behind(&e).len(), 2);
+        assert_eq!(behind(&e)[0].1, 60);
+    }
+
+    #[test]
+    fn break_reminders_follow_input_and_the_setting() {
+        let mut e = engine();
+        assert_eq!(e.break_minutes(), 120);
+        e.set_break_minutes(30).unwrap();
+        let a = app("C:\\a.exe");
+        let due: Vec<i64> =
+            (0..=1800).filter(|&t| e.break_reminder(t, Some(&a), 0).is_some()).collect();
+        assert_eq!(due, [1800]);
+        // No input for five minutes is a break, unless something plays in fullscreen.
+        assert_eq!(e.break_reminder(2101, Some(&a), 301), None);
+        let film = Foreground { fullscreen: true, ..a.clone() };
+        let text = (2102..=3902).find_map(|t| e.break_reminder(t, Some(&film), 9999)).unwrap();
+        assert_eq!(text, "You have been at the screen for 30 min without a break.");
+        let again = Engine::new(e.store).unwrap();
+        assert_eq!(again.break_minutes(), 30);
+    }
+
+    #[test]
+    fn last_week_is_summed_up_once() {
+        let mut e = engine();
+        let edges = [0, 100_000, 200_000];
+        // Nothing recorded yet, and that is not asked again this week.
+        assert_eq!(e.new_weekly_summary("w0", edges).unwrap(), None);
+        run(&mut e, &app("C:\\a.exe"), 100_000, 107_200);
+        run(&mut e, &app("C:\\b.exe"), 107_201, 107_801);
+        e.close();
+        assert_eq!(e.new_weekly_summary("w0", edges).unwrap(), None);
+        let text = e.new_weekly_summary("w1", edges).unwrap().unwrap();
+        assert_eq!(text, "2 h 10 min. Most used: A.");
+        assert_eq!(e.new_weekly_summary("w1", edges).unwrap(), None);
+        run(&mut e, &app("C:\\b.exe"), 0, 3600);
+        e.close();
+        let text = e.new_weekly_summary("w2", edges).unwrap().unwrap();
+        assert_eq!(text, "2 h 10 min, 1 h 10 min more than the week before. Most used: A.");
+        e.set_weekly_summary(false).unwrap();
+        assert_eq!(e.new_weekly_summary("w3", edges).unwrap(), None);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Screen Time Tracker: records which app is in front, locally and passively.
 
+pub mod breaks;
 pub mod categories;
 mod commands;
 pub mod days;
@@ -11,7 +12,7 @@ pub mod tracker;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use chrono::{Local, Utc};
+use chrono::{Days, Local, NaiveDate, Utc};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent, Wry};
@@ -80,43 +81,70 @@ fn notify(app: &AppHandle, title: &str, body: &str) {
     let _ = app.notification().builder().title(title).body(body).show();
 }
 
-/// One look per second, a limit check every minute and old history deleted once a day.
+/// One look per second, limits, background time and the weekly summary every minute, and old
+/// history deleted once a day.
 fn spawn_tracker(app: AppHandle, shared: Shared) {
     std::thread::spawn(move || {
         let mut input = platform::Input::new();
         let mut watcher = platform::Watcher::default();
-        let mut last_limit_check = Instant::now();
+        let mut last_check = Instant::now();
         let mut cleaned_on = None;
         loop {
             let today = Local::now().date_naive();
             if cleaned_on != Some(today) {
-                let oldest = days::day_start(&Local, days::first_day_kept(today));
-                if shared.engine().store.delete_before(oldest).is_ok() {
+                let first = days::first_day_kept(today);
+                let store = &shared.engine().store;
+                if store.delete_before(days::day_start(&Local, first)).is_ok()
+                    && store.delete_background_before(&first.to_string()).is_ok()
+                {
                     cleaned_on = Some(today);
                 }
             }
             if !shared.engine().paused() {
                 let seen = watcher.foreground();
                 let idle = input.idle_secs();
-                shared.engine().tick(
-                    Utc::now().timestamp(),
-                    seen.as_ref(),
-                    idle,
-                    platform::file_description,
-                );
-            }
-            if last_limit_check.elapsed() >= Duration::from_secs(60) {
-                last_limit_check = Instant::now();
-                let edges = days::day_edges(&Local, today, 1);
-                let alerts =
-                    shared.engine().new_limit_alerts(&today.to_string(), edges[0], edges[1]);
-                for text in alerts.unwrap_or_default() {
-                    notify(&app, "Daily limit reached", &text);
+                let now = Utc::now().timestamp();
+                let reminder = {
+                    let mut engine = shared.engine();
+                    engine.tick(now, seen.as_ref(), idle, platform::file_description);
+                    engine.break_reminder(now, seen.as_ref(), idle)
+                };
+                if let Some(text) = reminder {
+                    notify(&app, "Time for a break?", &text);
                 }
+            }
+            let waited = last_check.elapsed();
+            if waited >= Duration::from_secs(60) {
+                last_check = Instant::now();
+                every_minute(&app, &shared, today, waited);
             }
             std::thread::sleep(Duration::from_secs(1));
         }
     });
+}
+
+fn every_minute(app: &AppHandle, shared: &Shared, today: NaiveDate, waited: Duration) {
+    let day = today.to_string();
+    let in_use = shared.engine().now().is_some();
+    if in_use {
+        let running = platform::running_exes();
+        // After sleep the wait is long, but only the last minute is certain.
+        let seconds = waited.as_secs().min(90) as i64;
+        let _ = shared.engine().add_background(&day, &running, seconds);
+
+        let monday = days::monday(today);
+        let start = |weeks_ago: u64| days::day_start(&Local, monday - Days::new(7 * weeks_ago));
+        let summary =
+            shared.engine().new_weekly_summary(&monday.to_string(), [start(2), start(1), start(0)]);
+        if let Ok(Some(text)) = summary {
+            notify(app, "Your screen time last week", &text);
+        }
+    }
+    let edges = days::day_edges(&Local, today, 1);
+    let alerts = shared.engine().new_limit_alerts(&day, edges[0], edges[1]);
+    for text in alerts.unwrap_or_default() {
+        notify(app, "Daily limit reached", &text);
+    }
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -214,6 +242,8 @@ pub fn run() {
             commands::set_category_limit,
             commands::get_settings,
             commands::set_idle_minutes,
+            commands::set_break_minutes,
+            commands::set_weekly_summary,
             commands::set_paused,
             commands::set_autostart,
             commands::status,

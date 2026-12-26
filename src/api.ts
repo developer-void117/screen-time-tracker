@@ -22,12 +22,17 @@ export interface Summary {
   to: string;
   total: number;
   apps: AppUsage[];
+  /** Time apps were open behind another one. Not part of `total`. */
+  background: AppUsage[];
   by_category: ByCategory;
   buckets: Bucket[];
 }
 
 export interface Settings {
   idle_minutes: number;
+  /** 0 is off. */
+  break_minutes: number;
+  weekly_summary: boolean;
   paused: boolean;
   autostart: boolean;
   version: string;
@@ -57,6 +62,8 @@ export const api = {
     invoke<void>("set_category_limit", { category, minutes }),
   settings: () => invoke<Settings>("get_settings"),
   setIdleMinutes: (minutes: number) => invoke<void>("set_idle_minutes", { minutes }),
+  setBreakMinutes: (minutes: number) => invoke<void>("set_break_minutes", { minutes }),
+  setWeeklySummary: (enabled: boolean) => invoke<void>("set_weekly_summary", { enabled }),
   setPaused: (paused: boolean) => invoke<void>("set_paused", { paused }),
   setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
   status: () => invoke<Status>("status"),

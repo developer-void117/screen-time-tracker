@@ -3,7 +3,13 @@ import type { AppUsage, Bucket, ByCategory, Settings, Summary } from "./api";
 import { addDays, isoDate } from "./format";
 
 /** Made-up apps and times for working on the dashboard in a browser. Never in a release. */
-const settings: Settings = { idle_minutes: 5, paused: false, autostart: true, version: "0.3.1" };
+const settings: Settings = {
+  idle_minutes: 5,
+  break_minutes: 120,
+  weekly_summary: true,
+  paused: false, autostart: true,
+  version: "0.4.0",
+};
 const limits: Record<string, number> = { Games: 120 };
 
 // [name, exe, category, limit, first hour, last hour, share of each hour]
@@ -75,6 +81,10 @@ function summary(from: string, days: number): Summary {
       .map((a, i) => ({ ...a, seconds: seconds[i] }))
       .filter((a) => a.seconds > 0)
       .sort((a, b) => b.seconds - a.seconds),
+    background: apps
+      .map((a, i) => ({ ...a, seconds: [5, 7, 0, 9, 0, 3, 6, 0, 0][i] * 2400 * days }))
+      .filter((a) => a.seconds > 0)
+      .sort((a, b) => b.seconds - a.seconds),
     by_category,
     buckets: days === 1 ? byHour : byDay,
   };
@@ -111,6 +121,12 @@ export function install() {
       case "set_idle_minutes":
         settings.idle_minutes = args.minutes;
         return;
+      case "set_break_minutes":
+        settings.break_minutes = args.minutes;
+        return;
+      case "set_weekly_summary":
+        settings.weekly_summary = args.enabled;
+        return;
       case "set_paused":
         settings.paused = args.paused;
         return;
@@ -118,7 +134,7 @@ export function install() {
         settings.autostart = args.enabled;
         return;
       case "check_for_update":
-        return "0.4.0";
+        return "0.5.0";
       case "status":
         return {
           tracking: !settings.paused,

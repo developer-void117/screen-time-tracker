@@ -203,6 +203,15 @@ export function Usage({ range }: { range: "day" | "week" }) {
             <h2>Most used apps</h2>
             <AppList apps={data.apps} showLimits={range === "day"} />
           </section>
+          {data.background.length > 0 && (
+            <section className="card">
+              <h2>Open in the background</h2>
+              <p className="muted note">
+                Running while you used another app. Not part of your screen time.
+              </p>
+              <AppList apps={data.background} showLimits={false} />
+            </section>
+          )}
         </>
       )}
     </>

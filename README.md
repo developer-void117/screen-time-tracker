@@ -9,6 +9,10 @@ clock, and everything it records stays on your PC.
 - **Today**: the same day hour by hour, with every app you used
 - **Apps**: put each app in a category and set daily limits, for an app or a whole category
 - **One reminder** when you reach a limit. Nothing is ever blocked
+- **Break reminder** after 2 hours without a break; choose another time or turn it off
+- **Weekly summary** in one notification when a new week starts
+- **Background time**: how long apps were open behind the one you used, kept apart from your
+  screen time
 - **Updates** when you ask for them, with one button
 - **Pause, export to a spreadsheet, or clear your history** whenever you like
 
@@ -74,6 +78,9 @@ which shows the window, if your PC does not have it.
 ## How it decides what counts
 
 - **The app in front counts.** Apps in the background do not, even if they play music.
+- **Background time is a separate list.** Once a minute, while you use the PC, the app looks at
+  the public list of running programs. Apps you have used before that are running, but not in
+  front, get that minute. No running program is opened for this.
 - **Away:** after 5 minutes without input (you can change this) the time stops, and those
   idle minutes are taken off again.
 - **Fullscreen games and videos always count**, because people watch without touching anything.
@@ -89,7 +96,7 @@ Measured on a 16-core Windows 11 PC with a development build, running next to a 
 
 | | Processor | Memory |
 | --- | --- | --- |
-| Tracking, dashboard closed | too little to measure over 45 seconds | about 3 to 8 MB |
+| Tracking, dashboard closed | about 0.1% of one core | about 3 to 8 MB |
 | Dashboard open | only while you look at it | about 160 MB, given back when you close it |
 
 The dashboard is a web page, and the web engine that draws it needs most of that memory. So
@@ -103,6 +110,8 @@ changes, not every second.
 - One app counts at a time, also with several monitors.
 - All websites count as your browser, because the app does not look at pages or titles.
 - Limits are checked once a minute, and Windows may hold back notifications during a game.
+- Background time is counted in whole minutes, and a program that keeps running after you close
+  its window still counts as open.
 - Pausing lasts until you resume or restart the app.
 - Store games installed in a protected folder may start out as "Other".
 

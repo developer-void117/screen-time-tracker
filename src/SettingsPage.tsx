@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { api } from "./api";
-import { addDays, isoDate } from "./format";
+import { addDays, duration, isoDate } from "./format";
 import { Updates } from "./Updates";
 import { usePolled } from "./usePolled";
+
+const BREAK_CHOICES = [30, 45, 60, 90, 120, 180, 240];
 
 export function SettingsPage({ onChange }: { onChange: () => void }) {
   const { data, error, reload } = usePolled(api.settings);
@@ -116,6 +118,53 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
             {data.paused ? "Resume tracking" : "Pause tracking"}
           </button>
         </div>
+      </section>
+      <section className="card">
+        <h2>Notifications</h2>
+        <label className="setting">
+          <span>
+            Remind me to take a break
+            <span className="muted">
+              After this long at the screen. Being away for 5 minutes counts as a break.
+            </span>
+          </span>
+          <select
+            value={data.break_minutes}
+            onChange={(e) => {
+              const minutes = Number(e.target.value);
+              void run(async () => {
+                await api.setBreakMinutes(minutes);
+                return null;
+              });
+            }}
+          >
+            <option value={0}>Never</option>
+            {BREAK_CHOICES.map((m) => (
+              <option key={m} value={m}>
+                {duration(m * 60)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="setting">
+          <span>
+            Weekly summary
+            <span className="muted">
+              Your total and most used app of last week, when you first use the PC in a new week.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={data.weekly_summary}
+            onChange={(e) => {
+              const enabled = e.target.checked;
+              void run(async () => {
+                await api.setWeeklySummary(enabled);
+                return null;
+              });
+            }}
+          />
+        </label>
       </section>
       <section className="card">
         <h2>Your data</h2>

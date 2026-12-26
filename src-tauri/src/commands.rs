@@ -27,6 +27,8 @@ pub struct Summary {
     to: NaiveDate,
     total: i64,
     apps: Vec<AppUsage>,
+    /// Time apps were open behind another one. Not part of `total`.
+    background: Vec<AppUsage>,
     by_category: BTreeMap<String, i64>,
     buckets: Vec<Bucket>,
 }
@@ -43,7 +45,8 @@ fn summary(
         *by_category.entry(app.category.clone()).or_insert(0) += app.seconds;
     }
     let total = apps.iter().map(|a| a.seconds).sum();
-    Ok(Summary { from, to, total, apps, by_category, buckets: store.buckets(edges)? })
+    let background = store.background_by_app(&from.to_string(), &to.to_string())?;
+    Ok(Summary { from, to, total, apps, background, by_category, buckets: store.buckets(edges)? })
 }
 
 fn today() -> NaiveDate {
@@ -108,6 +111,9 @@ pub fn set_category_limit(
 #[derive(Debug, Serialize)]
 pub struct Settings {
     idle_minutes: u64,
+    /// 0 is off.
+    break_minutes: i64,
+    weekly_summary: bool,
     paused: bool,
     autostart: bool,
     version: String,
@@ -120,6 +126,8 @@ pub fn get_settings(app: AppHandle, shared: State<Shared>) -> Reply<Settings> {
     let engine = shared.engine();
     Ok(Settings {
         idle_minutes: engine.idle_minutes(),
+        break_minutes: engine.break_minutes(),
+        weekly_summary: engine.weekly_summary().map_err(text)?,
         paused: engine.paused(),
         autostart,
         version,
@@ -132,6 +140,20 @@ pub fn set_idle_minutes(shared: State<Shared>, minutes: u64) -> Reply<()> {
         return Err("choose between 1 and 60 minutes".into());
     }
     shared.engine().set_idle_minutes(minutes).map_err(text)
+}
+
+/// Minutes of use before a break reminder; 0 turns it off.
+#[tauri::command]
+pub fn set_break_minutes(shared: State<Shared>, minutes: i64) -> Reply<()> {
+    if minutes != 0 && !(15..=480).contains(&minutes) {
+        return Err("choose between 15 minutes and 8 hours".into());
+    }
+    shared.engine().set_break_minutes(minutes).map_err(text)
+}
+
+#[tauri::command]
+pub fn set_weekly_summary(shared: State<Shared>, enabled: bool) -> Reply<()> {
+    shared.engine().set_weekly_summary(enabled).map_err(text)
 }
 
 #[tauri::command]

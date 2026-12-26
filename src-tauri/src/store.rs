@@ -69,6 +69,12 @@ CREATE TABLE IF NOT EXISTS sessions (
     end INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_by_time ON sessions(start, end);
+CREATE TABLE IF NOT EXISTS background (
+    day TEXT NOT NULL,
+    app_id INTEGER NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    seconds INTEGER NOT NULL,
+    PRIMARY KEY (day, app_id)
+);
 CREATE TABLE IF NOT EXISTS category_limits (
     category TEXT PRIMARY KEY,
     minutes INTEGER NOT NULL
@@ -342,6 +348,53 @@ impl Store {
         Ok(())
     }
 
+    /// Id and exe name of every known app, newest first.
+    pub fn app_exes(&self) -> Result<Vec<(i64, String)>> {
+        let mut stmt = self.conn.prepare_cached("SELECT id, exe FROM apps ORDER BY id DESC")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Add time that apps were open behind another one. `day` is a local `YYYY-MM-DD`.
+    pub fn add_background(&self, day: &str, app_ids: &[i64], seconds: i64) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for id in app_ids {
+            tx.execute(
+                "INSERT INTO background (day, app_id, seconds) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(day, app_id) DO UPDATE SET seconds = seconds + excluded.seconds",
+                params![day, id, seconds],
+            )?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    /// Background time per app from `first` to `last` (local days, both included).
+    pub fn background_by_app(&self, first: &str, last: &str) -> Result<Vec<AppUsage>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT a.id, a.name, a.exe, a.category, a.limit_minutes, SUM(b.seconds) AS secs
+             FROM background b JOIN apps a ON a.id = b.app_id
+             WHERE b.day BETWEEN ?1 AND ?2
+             GROUP BY a.id
+             ORDER BY secs DESC, a.name",
+        )?;
+        let rows = stmt.query_map([first, last], |r| {
+            Ok(AppUsage {
+                app_id: r.get(0)?,
+                name: r.get(1)?,
+                exe: r.get(2)?,
+                category: r.get(3)?,
+                limit_minutes: r.get(4)?,
+                seconds: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Delete background time from before `day`.
+    pub fn delete_background_before(&self, day: &str) -> Result<usize> {
+        Ok(self.conn.execute("DELETE FROM background WHERE day < ?1", [day])?)
+    }
+
     /// Delete sessions that ended by `cutoff`. Apps stay, with their categories and limits.
     pub fn delete_before(&self, cutoff: i64) -> Result<usize> {
         Ok(self.conn.execute("DELETE FROM sessions WHERE end <= ?1", [cutoff])?)
@@ -350,7 +403,8 @@ impl Store {
     /// Delete every session and app, with the apps' own categories and limits. Category
     /// limits and settings stay.
     pub fn clear_history(&self) -> Result<()> {
-        self.conn.execute_batch("DELETE FROM sessions; DELETE FROM apps;")?;
+        self.conn
+            .execute_batch("DELETE FROM sessions; DELETE FROM background; DELETE FROM apps;")?;
         Ok(())
     }
 }
@@ -481,6 +535,26 @@ mod tests {
         let apps = s.all_apps(0, 1000).unwrap();
         assert_eq!(apps.iter().find(|a| a.app_id == chrome).unwrap().limit_minutes, Some(30));
         assert_eq!(s.delete_before(100).unwrap(), 0);
+    }
+
+    #[test]
+    fn background_time_adds_up_per_day_and_is_cleaned_up() {
+        let (s, chrome, game) = store_with_apps();
+        s.add_background("2026-12-01", &[chrome, game], 60).unwrap();
+        s.add_background("2026-12-02", &[chrome], 60).unwrap();
+        s.add_background("2026-12-02", &[chrome], 60).unwrap();
+        let time = |first, last| -> Vec<(i64, i64)> {
+            let apps = s.background_by_app(first, last).unwrap();
+            apps.iter().map(|a| (a.app_id, a.seconds)).collect()
+        };
+        assert_eq!(time("2026-12-01", "2026-12-02"), [(chrome, 180), (game, 60)]);
+        assert_eq!(time("2026-12-02", "2026-12-02"), [(chrome, 120)]);
+        // It is not screen time.
+        assert!(s.usage_by_app(0, i64::MAX).unwrap().is_empty());
+        assert_eq!(s.delete_background_before("2026-12-02").unwrap(), 2);
+        assert_eq!(time("2026-01-01", "2026-12-31"), [(chrome, 120)]);
+        s.clear_history().unwrap();
+        assert!(time("2026-01-01", "2026-12-31").is_empty());
     }
 
     #[test]

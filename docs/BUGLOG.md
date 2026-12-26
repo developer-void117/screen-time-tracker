@@ -2,6 +2,16 @@
 
 Newest first.
 
+## BUG-010: The desktop shortcut kept the old icon after an update
+
+- **Symptom:** The window showed the new icon, the desktop shortcut the old one.
+- **Root cause:** Windows keeps its own copies of shortcut icons and does not notice when a
+  program file with the same name gets a new icon.
+- **Fix:** The installer now asks Windows to draw icons again (`src-tauri/installer.nsh`).
+- **Regression test:** None; this happens inside Windows. The same request was made by hand on
+  the PC where it was seen.
+- **Lesson:** An icon change is only finished when the shortcuts show it too.
+
 ## BUG-009: App icons stayed letters after the app was used again
 
 - **Symptom:** After updating to 0.3.0, Discord and Snipping Tool kept a letter instead of
