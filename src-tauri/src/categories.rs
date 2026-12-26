@@ -4,7 +4,7 @@
 pub const CATEGORIES: [&str; 6] = ["Games", "Work", "Browsing", "Social", "Entertainment", "Other"];
 
 /// Folders that game launchers install games into (lower-case, backslash separated).
-const GAME_FOLDERS: [&str; 10] = [
+const GAME_FOLDERS: [&str; 11] = [
     "\\steamapps\\common\\",
     "\\epic games\\",
     "\\riot games\\",
@@ -15,6 +15,7 @@ const GAME_FOLDERS: [&str; 10] = [
     "\\battle.net\\",
     "\\hoyoplay\\games\\",
     "\\rockstar games\\",
+    "\\kurogames launcher\\",
 ];
 
 /// Known game and launcher executables that may live anywhere.

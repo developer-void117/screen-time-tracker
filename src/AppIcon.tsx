@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { api, type AppUsage } from "./api";
 import { colour } from "./StackedBars";
 
-/** Finished and running requests, so each icon is read once while the window is open. */
+/** Finished and running requests, so each icon is read once while the window is open. An app
+ * without one is asked about again: where it is installed may only be known after its next use. */
 const icons = new Map<number, Promise<string | null>>();
 
 async function load(appId: number): Promise<string | null> {
@@ -20,6 +21,9 @@ function icon(appId: number): Promise<string | null> {
   if (!found) {
     found = load(appId).catch(() => null);
     icons.set(appId, found);
+    void found.then((url) => {
+      if (url === null) icons.delete(appId);
+    });
   }
   return found;
 }
@@ -35,7 +39,8 @@ export function AppIcon({ app }: { app: AppUsage }) {
     return () => {
       current = false;
     };
-  }, [app.app_id]);
+    // More time means the app was used, which is when its icon can become known.
+  }, [app.app_id, app.seconds]);
 
   if (url) return <img className="avatar" src={url} alt="" />;
   return (

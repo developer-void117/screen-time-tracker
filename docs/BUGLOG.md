@@ -2,6 +2,17 @@
 
 Newest first.
 
+## BUG-009: App icons stayed letters after the app was used again
+
+- **Symptom:** After updating to 0.3.0, Discord and Snipping Tool kept a letter instead of
+  their icon, even after being used.
+- **Root cause:** The dashboard remembered "no icon" for as long as the window was open. The
+  app only learns where such programs are installed on their next use.
+- **Fix:** Only icons that were found are remembered, and an app that gains time is asked again.
+- **Regression test:** None automated. Checked in the running app: a program's location was
+  added while the window was open, and its icon appeared at the next refresh.
+- **Lesson:** Do not remember "not found" when the answer can change.
+
 ## BUG-008: Some apps had clumsy names or a share of 0%
 
 - **Symptom:** Snipping Tool was listed as "SnippingTool.exe", and a category with a few
