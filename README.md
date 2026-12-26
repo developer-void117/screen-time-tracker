@@ -1,0 +1,119 @@
+# Screen Time Tracker
+
+A small Windows app that records how long you use each app and game. It sits next to the
+clock, and everything it records stays on your PC.
+
+- **Today and Week**: total time, a chart by category, and your most used apps
+- **Apps**: put each app in a category and set daily limits, for an app or a whole category
+- **One reminder** when you reach a limit. Nothing is ever blocked
+- **Pause, export to a spreadsheet, or clear your history** whenever you like
+
+![Today: total time, a chart by hour and the most used apps](docs/screenshots/today-light.png)
+
+<details>
+<summary>More screenshots</summary>
+
+![Week](docs/screenshots/week-dark.png)
+![Apps](docs/screenshots/apps-light.png)
+![Settings](docs/screenshots/settings-dark.png)
+
+</details>
+
+The screenshots show made-up sample data.
+
+## Install
+
+1. Download the setup file from [Releases](https://github.com/developer-void117/screen-time-tracker/releases).
+2. Run it. It installs for your user only and needs no admin rights.
+3. Windows may show a blue **"Windows protected your PC"** screen. That is because the app is
+   not signed with a paid certificate. Choose **More info**, then **Run anyway**.
+
+Closing the window keeps the app running next to the clock. Right-click its icon to pause or
+quit. To start it with Windows, turn that on in Settings.
+
+## Games and anti-cheat
+
+The app is designed to stay well clear of anything a cheat does. Once a second it asks
+Windows which window is in front, which program owns it, and how long ago you last used the
+keyboard, mouse or controller. These are the ordinary, read-only questions that Task Manager
+and similar tools ask.
+
+| It never does this | What it means |
+| --- | --- |
+| Code injection | Puts nothing inside a game or any other program |
+| Hooks | Does not listen in on input or drawing |
+| Overlays | Draws nothing over games |
+| Memory reading | Asks only for the program's file name, the most limited access Windows offers |
+| Drivers or admin rights | Runs as a normal program |
+| Key logging | Knows *when* you last pressed something, never *what* |
+| Screenshots or window titles | Never looks at what is on screen |
+
+No anti-cheat maker publishes a list of approved programs, so nobody can promise how one will
+behave. All the code that talks to Windows is in one file you can check:
+[platform.rs](src-tauri/src/platform.rs).
+
+## Privacy
+
+The app saves app names, file locations, start and end times, and your settings. They go in
+one file, `%APPDATA%\dev.screentime.tracker\tracker.sqlite3`. There is no account, and the
+app sends nothing over the internet. The setup program may download Microsoft's WebView2,
+which shows the window, if your PC does not have it.
+
+## How it decides what counts
+
+- **The app in front counts.** Apps in the background do not, even if they play music.
+- **Away:** after 5 minutes without input (you can change this) the time stops, and those
+  idle minutes are taken off again.
+- **Fullscreen games and videos always count**, because people watch without touching anything.
+- **Controllers count as input.** A stick that drifts on its own does not.
+- **Sleep, the lock screen and the empty desktop** do not count.
+- **Games** are recognised by the folder their launcher installs into (Steam, Epic, Riot, Xbox
+  and others) or by name. If a guess is wrong, change it on the Apps page.
+
+## Limitations
+
+- Windows only.
+- A fullscreen game left running while you are away still counts.
+- One app counts at a time, also with several monitors.
+- All websites count as your browser, because the app does not look at pages or titles.
+- Limits are checked once a minute, and Windows may hold back notifications during a game.
+- Pausing lasts until you resume or restart the app.
+- Store games installed in a protected folder may start out as "Other".
+
+## How it is built
+
+[Tauri 2](https://tauri.app) with Rust for tracking and React for the dashboard.
+
+```mermaid
+flowchart LR
+    W[Windows] -->|app in front, idle time| P[platform.rs]
+    P -->|once a second| E[tracker.rs<br/>engine]
+    E <--> S[sessionizer.rs<br/>when time starts and stops]
+    E --> D[(store.rs<br/>SQLite file)]
+    E -->|limit reached| N[Notification]
+    D --> C[commands.rs]
+    C --> U[Dashboard<br/>React]
+    T[Tray icon] -->|open, pause, quit| E
+```
+
+The rules in `sessionizer.rs` and `tracker.rs` never read the clock or call Windows
+themselves, so the tests run them with made-up times.
+
+## Development
+
+You need [Node](https://nodejs.org) 22 or newer, [Rust](https://rustup.rs), and the Visual
+Studio C++ build tools.
+
+```sh
+npm install
+npm run tauri dev      # run the app
+npm run dev            # only the dashboard with sample data, at http://localhost:1420
+npm run tauri build    # make the installer
+
+npx tsc && npm test    # check the dashboard
+cd src-tauri
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
+Pushing a tag such as `v0.1.0` builds the installer and publishes a release.
+Bugs found so far, with their causes and fixes, are in [docs/BUGLOG.md](docs/BUGLOG.md).

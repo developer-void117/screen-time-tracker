@@ -1,0 +1,35 @@
+# Bug log
+
+Newest first.
+
+## BUG-003: The sample data showed hours longer than an hour
+
+- **Symptom:** In the browser preview, some bars in the hourly chart went up to 1 h 10 min.
+- **Root cause:** `src/demo.ts` picked each app's time on its own and never checked the sum.
+  Real data cannot do this, because only one app counts at a time.
+- **Fix:** Each sample hour is scaled down to fit.
+- **Regression test:** None. The file is only used in development; checked in the screenshots.
+- **Lesson:** Sample data must follow the same rules as real data, or it shows false problems
+  and hides real ones.
+
+## BUG-002: Chart text was cut off or crossed by lines
+
+- **Symptom:** The axis label "1 h 30 min" lost its first characters, and gridlines ran
+  through the totals above the bars in the Week chart.
+- **Root cause:** The space left of the chart was sized for short labels such as "30 min", and
+  the totals had no background.
+- **Fix:** More space on the left, and an outline in the background colour around the totals.
+- **Regression test:** None; checked in screenshots at 1000 px and 640 px wide, light and dark.
+- **Lesson:** Size the axis for the longest label it can show, and look at the rendered chart.
+
+## BUG-001: Clippy rejected the tracking loop
+
+- **Symptom:** `cargo clippy -- -D warnings` failed.
+- **Error:** `error: for loop on unbounded range` at `src/lib.rs`, and a `collapsible_if` in
+  `src/sessionizer.rs`.
+- **Root cause:** The loop counted ticks with `for tick in 0u64..` and checked the limits every
+  60th tick. Newer Clippy versions reject ranges without an end. Counting ticks also made
+  "every minute" longer whenever a tick was slow.
+- **Fix:** A plain `loop` that measures the time since the last check, and one combined `if`.
+- **Regression test:** Clippy runs with warnings as errors in CI.
+- **Lesson:** Measure time with a clock, not by counting loops.

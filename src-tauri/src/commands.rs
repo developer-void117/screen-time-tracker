@@ -1,0 +1,242 @@
+//! What the dashboard can ask for.
+
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, Days, Local, NaiveDate};
+use serde::Serialize;
+use tauri::{AppHandle, State};
+use tauri_plugin_autostart::ManagerExt;
+
+use crate::Shared;
+use crate::days::{day_edges, hour_edges};
+use crate::store::{AppUsage, Bucket, SessionRow, Store, StoreError};
+
+type Reply<T> = Result<T, String>;
+
+fn text(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// Usage in a range: per app, per category, and over time.
+#[derive(Debug, Serialize)]
+pub struct Summary {
+    /// First day shown, `YYYY-MM-DD`.
+    from: NaiveDate,
+    /// Last day shown.
+    to: NaiveDate,
+    total: i64,
+    apps: Vec<AppUsage>,
+    by_category: BTreeMap<String, i64>,
+    buckets: Vec<Bucket>,
+}
+
+fn summary(
+    store: &Store,
+    from: NaiveDate,
+    to: NaiveDate,
+    edges: &[i64],
+) -> Result<Summary, StoreError> {
+    let apps = store.usage_by_app(edges[0], edges[edges.len() - 1])?;
+    let mut by_category = BTreeMap::new();
+    for app in &apps {
+        *by_category.entry(app.category.clone()).or_insert(0) += app.seconds;
+    }
+    let total = apps.iter().map(|a| a.seconds).sum();
+    Ok(Summary { from, to, total, apps, by_category, buckets: store.buckets(edges)? })
+}
+
+fn today() -> NaiveDate {
+    Local::now().date_naive()
+}
+
+/// One day by hour; today when no date is given.
+#[tauri::command]
+pub fn day_summary(shared: State<Shared>, date: Option<NaiveDate>) -> Reply<Summary> {
+    let date = date.unwrap_or_else(today);
+    summary(&shared.engine().store, date, date, &hour_edges(&Local, date)).map_err(text)
+}
+
+/// Seven days by day, ending on `end_date` (today when not given).
+#[tauri::command]
+pub fn week_summary(shared: State<Shared>, end_date: Option<NaiveDate>) -> Reply<Summary> {
+    let to = end_date.unwrap_or_else(today);
+    let from = to - Days::new(6);
+    summary(&shared.engine().store, from, to, &day_edges(&Local, from, 7)).map_err(text)
+}
+
+/// Every known app with its time over the last 7 days.
+#[tauri::command]
+pub fn apps(shared: State<Shared>) -> Reply<Vec<AppUsage>> {
+    let edges = day_edges(&Local, today() - Days::new(6), 7);
+    shared.engine().store.all_apps(edges[0], edges[7]).map_err(text)
+}
+
+#[tauri::command]
+pub fn set_app_category(shared: State<Shared>, app_id: i64, category: String) -> Reply<()> {
+    shared.engine().set_category(app_id, &category).map_err(text)
+}
+
+#[tauri::command]
+pub fn set_app_limit(shared: State<Shared>, app_id: i64, minutes: Option<i64>) -> Reply<()> {
+    shared.engine().store.set_app_limit(app_id, minutes).map_err(text)
+}
+
+#[tauri::command]
+pub fn category_limits(shared: State<Shared>) -> Reply<BTreeMap<String, i64>> {
+    shared.engine().store.category_limits().map_err(text)
+}
+
+#[tauri::command]
+pub fn set_category_limit(
+    shared: State<Shared>,
+    category: String,
+    minutes: Option<i64>,
+) -> Reply<()> {
+    shared.engine().store.set_category_limit(&category, minutes).map_err(text)
+}
+
+#[derive(Debug, Serialize)]
+pub struct Settings {
+    idle_minutes: u64,
+    paused: bool,
+    autostart: bool,
+}
+
+#[tauri::command]
+pub fn get_settings(app: AppHandle, shared: State<Shared>) -> Reply<Settings> {
+    let autostart = app.autolaunch().is_enabled().unwrap_or(false);
+    let engine = shared.engine();
+    Ok(Settings { idle_minutes: engine.idle_minutes(), paused: engine.paused(), autostart })
+}
+
+#[tauri::command]
+pub fn set_idle_minutes(shared: State<Shared>, minutes: u64) -> Reply<()> {
+    if !(1..=60).contains(&minutes) {
+        return Err("choose between 1 and 60 minutes".into());
+    }
+    shared.engine().set_idle_minutes(minutes).map_err(text)
+}
+
+#[tauri::command]
+pub fn set_paused(app: AppHandle, paused: bool) {
+    crate::set_paused(&app, paused);
+}
+
+#[tauri::command]
+pub fn set_autostart(app: AppHandle, enabled: bool) -> Reply<()> {
+    let autostart = app.autolaunch();
+    if enabled { autostart.enable() } else { autostart.disable() }.map_err(text)
+}
+
+#[derive(Debug, Serialize)]
+pub struct Status {
+    tracking: bool,
+    app: Option<String>,
+    category: Option<String>,
+    since: Option<i64>,
+    /// Why time is not being saved right now, if something is wrong.
+    error: Option<String>,
+}
+
+#[tauri::command]
+pub fn status(shared: State<Shared>) -> Status {
+    let engine = shared.engine();
+    let now = engine.now();
+    Status {
+        tracking: !engine.paused(),
+        since: now.as_ref().map(|n| n.since),
+        category: now.as_ref().map(|n| n.category.clone()),
+        app: now.map(|n| n.app),
+        error: engine.last_error().map(str::to_string),
+    }
+}
+
+/// Save the sessions of `from..=to` (local days) as CSV; returns how many rows.
+#[tauri::command]
+pub fn export_csv(
+    shared: State<Shared>,
+    path: String,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Reply<usize> {
+    if to < from {
+        return Err("the first day must come before the last day".into());
+    }
+    let start = day_edges(&Local, from, 0)[0];
+    let end = day_edges(&Local, to, 1)[1];
+    let rows = shared.engine().store.sessions(start, end).map_err(text)?;
+    std::fs::write(path, csv(&rows)).map_err(text)?;
+    Ok(rows.len())
+}
+
+#[tauri::command]
+pub fn clear_history(shared: State<Shared>) -> Reply<()> {
+    shared.engine().clear_history().map_err(text)
+}
+
+fn csv(rows: &[SessionRow]) -> String {
+    // The byte order mark makes Excel read names with accents correctly.
+    let mut out = String::from("\u{feff}app,exe,category,start,end,seconds\r\n");
+    for r in rows {
+        let fields = [
+            field(&r.app),
+            field(&r.exe),
+            field(&r.category),
+            local_time(r.start),
+            local_time(r.end),
+            (r.end - r.start).to_string(),
+        ];
+        out.push_str(&fields.join(","));
+        out.push_str("\r\n");
+    }
+    out
+}
+
+fn local_time(at: i64) -> String {
+    let at = DateTime::from_timestamp(at, 0).unwrap_or_default();
+    at.with_timezone(&Local).format("%Y-%m-%d %H:%M:%S").to_string()
+}
+
+fn field(value: &str) -> String {
+    if value.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csv_quotes_awkward_names() {
+        let row = SessionRow {
+            app: "Say \"hi\", app".into(),
+            exe: "hi.exe".into(),
+            category: "Other".into(),
+            start: 1_000_000,
+            end: 1_000_060,
+        };
+        let text = csv(&[row]);
+        let line = text.lines().nth(1).unwrap();
+        assert!(line.starts_with("\"Say \"\"hi\"\", app\",hi.exe,Other,"));
+        assert!(line.ends_with(",60"));
+    }
+
+    #[test]
+    fn summary_totals_add_up() {
+        let store = Store::open_in_memory().unwrap();
+        for (exe, start, end) in [("chrome.exe", 10, 50), ("code.exe", 50, 70)] {
+            let id = store.add_app(exe, exe, exe, exe, 0).unwrap();
+            let session = store.start_session(id, start).unwrap();
+            store.set_session_end(session, end).unwrap();
+        }
+        let day = NaiveDate::default();
+        let s = summary(&store, day, day, &[0, 30, 100]).unwrap();
+        assert_eq!(s.total, 60);
+        assert_eq!(s.by_category["Browsing"], 40);
+        let bucketed: i64 = s.buckets.iter().flat_map(|b| b.by_category.values()).sum();
+        assert_eq!(bucketed, s.total);
+    }
+}

@@ -1,0 +1,208 @@
+//! Screen Time Tracker: records which app is in front, locally and passively.
+
+pub mod categories;
+mod commands;
+pub mod days;
+pub mod platform;
+pub mod sessionizer;
+pub mod store;
+pub mod tracker;
+
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use chrono::{Local, Utc};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent, Wry};
+use tauri_plugin_notification::NotificationExt;
+
+use store::Store;
+use tracker::Engine;
+
+/// Passed by "start with Windows": start in the tray without opening the window.
+const MINIMIZED: &str = "--minimized";
+
+/// State shared by the tracking thread, the tray and the dashboard.
+#[derive(Clone)]
+pub(crate) struct Shared(Arc<Mutex<Engine>>);
+
+impl Shared {
+    /// The engine. A panic elsewhere must not stop tracking, so a poisoned lock is reused.
+    pub(crate) fn engine(&self) -> MutexGuard<'_, Engine> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// The tray's "Pause / Resume" entry, whose text follows the state.
+struct PauseItem(MenuItem<Wry>);
+
+/// Pause or resume, from the tray or the dashboard.
+pub(crate) fn set_paused(app: &AppHandle, paused: bool) {
+    app.state::<Shared>().engine().set_paused(paused);
+    let _ = app.state::<PauseItem>().0.set_text(if paused {
+        "Resume tracking"
+    } else {
+        "Pause tracking"
+    });
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_tooltip(Some(if paused {
+            "Screen Time Tracker (paused)"
+        } else {
+            "Screen Time Tracker"
+        }));
+    }
+}
+
+fn show_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn notify(app: &AppHandle, title: &str, body: &str) {
+    let _ = app.notification().builder().title(title).body(body).show();
+}
+
+/// One look per second, and a limit check every minute.
+fn spawn_tracker(app: AppHandle, shared: Shared) {
+    std::thread::spawn(move || {
+        let mut input = platform::Input::new();
+        let mut last_limit_check = Instant::now();
+        loop {
+            let seen = platform::foreground();
+            let idle = input.idle_secs();
+            shared.engine().tick(
+                Utc::now().timestamp(),
+                seen.as_ref(),
+                idle,
+                platform::file_description,
+            );
+            if last_limit_check.elapsed() >= Duration::from_secs(60) {
+                last_limit_check = Instant::now();
+                let today = Local::now().date_naive();
+                let edges = days::day_edges(&Local, today, 1);
+                let alerts =
+                    shared.engine().new_limit_alerts(&today.to_string(), edges[0], edges[1]);
+                for text in alerts.unwrap_or_default() {
+                    notify(&app, "Daily limit reached", &text);
+                }
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    });
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open dashboard", true, None::<&str>)?;
+    let pause = MenuItem::with_id(app, "pause", "Pause tracking", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &pause, &quit])?;
+    app.manage(PauseItem(pause));
+
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("Screen Time Tracker")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show_window(app),
+            "pause" => {
+                let paused = app.state::<Shared>().engine().paused();
+                set_paused(app, !paused);
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+/// Closing the window keeps tracking in the tray; say so the first time.
+fn hide_to_tray(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+    let first_time = {
+        let shared = app.state::<Shared>();
+        let engine = shared.engine();
+        let shown = matches!(engine.store.setting("tray_hint_shown"), Ok(Some(_)));
+        !shown && engine.store.set_setting("tray_hint_shown", "1").is_ok()
+    };
+    if first_time {
+        notify(
+            app,
+            "Still tracking",
+            "Screen Time Tracker keeps running next to the clock. Right-click its icon to pause or quit.",
+        );
+    }
+}
+
+/// Start the app.
+pub fn run() {
+    tauri::Builder::default()
+        // First, so a second launch ends before it opens the database or tracks anything.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![MINIMIZED]),
+        ))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let store = Store::open(&dir.join("tracker.sqlite3"))?;
+            let shared = Shared(Arc::new(Mutex::new(Engine::new(store)?)));
+            app.manage(shared.clone());
+            build_tray(app.handle())?;
+            spawn_tracker(app.handle().clone(), shared);
+            if !std::env::args().any(|a| a == MINIMIZED) {
+                show_window(app.handle());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                hide_to_tray(window.app_handle());
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::day_summary,
+            commands::week_summary,
+            commands::apps,
+            commands::set_app_category,
+            commands::set_app_limit,
+            commands::category_limits,
+            commands::set_category_limit,
+            commands::get_settings,
+            commands::set_idle_minutes,
+            commands::set_paused,
+            commands::set_autostart,
+            commands::status,
+            commands::export_csv,
+            commands::clear_history,
+        ])
+        .build(tauri::generate_context!())
+        .expect("could not start Screen Time Tracker")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<Shared>().engine().close();
+            }
+        });
+}

@@ -1,0 +1,63 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export interface AppUsage {
+  app_id: number;
+  name: string;
+  exe: string;
+  category: string;
+  seconds: number;
+  limit_minutes: number | null;
+}
+
+export type ByCategory = Record<string, number>;
+
+export interface Bucket {
+  start: number;
+  end: number;
+  by_category: ByCategory;
+}
+
+export interface Summary {
+  from: string;
+  to: string;
+  total: number;
+  apps: AppUsage[];
+  by_category: ByCategory;
+  buckets: Bucket[];
+}
+
+export interface Settings {
+  idle_minutes: number;
+  paused: boolean;
+  autostart: boolean;
+}
+
+export interface Status {
+  tracking: boolean;
+  app: string | null;
+  category: string | null;
+  since: number | null;
+  error: string | null;
+}
+
+/** Everything the dashboard can ask the tracker for. See commands.rs. */
+export const api = {
+  day: (date: string | null) => invoke<Summary>("day_summary", { date }),
+  week: (endDate: string | null) => invoke<Summary>("week_summary", { endDate }),
+  apps: () => invoke<AppUsage[]>("apps"),
+  setAppCategory: (appId: number, category: string) =>
+    invoke<void>("set_app_category", { appId, category }),
+  setAppLimit: (appId: number, minutes: number | null) =>
+    invoke<void>("set_app_limit", { appId, minutes }),
+  categoryLimits: () => invoke<Record<string, number>>("category_limits"),
+  setCategoryLimit: (category: string, minutes: number | null) =>
+    invoke<void>("set_category_limit", { category, minutes }),
+  settings: () => invoke<Settings>("get_settings"),
+  setIdleMinutes: (minutes: number) => invoke<void>("set_idle_minutes", { minutes }),
+  setPaused: (paused: boolean) => invoke<void>("set_paused", { paused }),
+  setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
+  status: () => invoke<Status>("status"),
+  exportCsv: (path: string, from: string, to: string) =>
+    invoke<number>("export_csv", { path, from, to }),
+  clearHistory: () => invoke<void>("clear_history"),
+};

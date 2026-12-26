@@ -1,0 +1,392 @@
+//! What Windows can tell any ordinary program: which window is in front, which program owns
+//! it, and how long since the last input.
+//!
+//! Read-only calls, the same ones Task Manager relies on. This file must never gain hooks,
+//! injection, memory reads, window titles, key contents, screenshots or admin rights.
+
+/// The program that owns the window in front.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Foreground {
+    /// Full exe path, or just the exe name when Windows would not give the path.
+    pub path: String,
+    /// Exe file name.
+    pub exe: String,
+    /// The window covers exactly one whole monitor.
+    pub fullscreen: bool,
+}
+
+/// Window edges in screen pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Edges {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// Whether a window fills its monitor. A maximized window reaches about 8 px past the
+/// monitor on every side, so only near-exact matches count as fullscreen.
+pub fn fills_monitor(window: Edges, monitor: Edges) -> bool {
+    let close = |a: i32, b: i32| (a - b).abs() <= 2;
+    close(window.left, monitor.left)
+        && close(window.top, monitor.top)
+        && close(window.right, monitor.right)
+        && close(window.bottom, monitor.bottom)
+}
+
+/// Parts of Windows itself that take the foreground without being an app in use.
+pub fn is_shell_exe(exe: &str) -> bool {
+    [
+        "lockapp.exe",
+        "logonui.exe",
+        "startmenuexperiencehost.exe",
+        "searchhost.exe",
+        "shellexperiencehost.exe",
+    ]
+    .contains(&exe.to_lowercase().as_str())
+}
+
+/// File name part of a Windows path.
+pub fn file_name(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+#[cfg(windows)]
+pub use win::{Input, file_description, foreground};
+
+#[cfg(windows)]
+mod win {
+    use std::ffi::c_void;
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::Foundation::{CloseHandle, HWND, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow,
+    };
+    use windows::Win32::Storage::FileSystem::{
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+    };
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    use windows::Win32::UI::Input::XboxController::{XINPUT_GAMEPAD, XINPUT_STATE, XInputGetState};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+    };
+    use windows::core::{HSTRING, PWSTR, w};
+
+    use super::{Edges, Foreground, file_name, fills_monitor, is_shell_exe};
+
+    /// The app in front, or `None` on the lock screen, the bare desktop or the taskbar.
+    pub fn foreground() -> Option<Foreground> {
+        // SAFETY: takes no arguments; a null result is handled below.
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd.0.is_null() {
+            return None;
+        }
+        if ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"]
+            .contains(&class_name(hwnd).as_str())
+        {
+            return None;
+        }
+        let mut path = process_path(window_pid(hwnd)?)?;
+        if file_name(&path).eq_ignore_ascii_case("ApplicationFrameHost.exe") {
+            // Store apps are drawn inside a shared host window; the real app owns the child.
+            path = process_path(hosted_pid(hwnd)?)?;
+        }
+        let exe = file_name(&path).to_string();
+        if is_shell_exe(&exe) {
+            return None;
+        }
+        Some(Foreground { exe, path, fullscreen: is_fullscreen(hwnd) })
+    }
+
+    fn class_name(hwnd: HWND) -> String {
+        let mut buf = [0u16; 256];
+        // SAFETY: the buffer outlives the call and its length is passed with the slice.
+        let len = unsafe { GetClassNameW(hwnd, &mut buf) };
+        String::from_utf16_lossy(&buf[..len.max(0) as usize])
+    }
+
+    fn window_pid(hwnd: HWND) -> Option<u32> {
+        let mut pid = 0u32;
+        // SAFETY: `pid` is a valid out pointer for the duration of the call.
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        (pid != 0).then_some(pid)
+    }
+
+    fn hosted_pid(frame: HWND) -> Option<u32> {
+        // SAFETY: looks up a child window by class; no memory is shared.
+        let child =
+            unsafe { FindWindowExW(Some(frame), None, w!("Windows.UI.Core.CoreWindow"), None) };
+        window_pid(child.ok()?)
+    }
+
+    /// Exe path of a process; only the exe name when Windows denies the path.
+    fn process_path(pid: u32) -> Option<String> {
+        query_path(pid).or_else(|| snapshot_exe(pid))
+    }
+
+    fn query_path(pid: u32) -> Option<String> {
+        let mut buf = vec![0u16; 1024];
+        let mut len = buf.len() as u32;
+        // SAFETY: the weakest access right there is; the handle is closed right after use and
+        // `len` carries the buffer size.
+        let result = unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let result = QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            );
+            let _ = CloseHandle(process);
+            result
+        };
+        result.ok()?;
+        Some(String::from_utf16_lossy(&buf[..len as usize]))
+    }
+
+    fn snapshot_exe(pid: u32) -> Option<String> {
+        let mut entry =
+            PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        // SAFETY: reads the public process list; `entry` has its size set as required and the
+        // snapshot handle is closed on every path.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+            let mut found = None;
+            let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
+            while more {
+                if entry.th32ProcessID == pid {
+                    let name = entry.szExeFile;
+                    let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+                    found = Some(String::from_utf16_lossy(&name[..len]));
+                    break;
+                }
+                more = Process32NextW(snapshot, &mut entry).is_ok();
+            }
+            let _ = CloseHandle(snapshot);
+            found
+        }
+    }
+
+    fn is_fullscreen(hwnd: HWND) -> bool {
+        let edges = |r: RECT| Edges { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        let mut window = RECT::default();
+        let mut info =
+            MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        // SAFETY: valid out pointers; `cbSize` is set as required.
+        unsafe {
+            if GetWindowRect(hwnd, &mut window).is_err() {
+                return false;
+            }
+            let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
+            if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+                return false;
+            }
+        }
+        fills_monitor(edges(window), edges(info.rcMonitor))
+    }
+
+    /// The program's own display name ("Google Chrome") from its file details.
+    pub fn file_description(path: &str) -> Option<String> {
+        let file = HSTRING::from(path);
+        // SAFETY: the buffer has the size Windows asked for and outlives every pointer that
+        // VerQueryValueW returns into it.
+        unsafe {
+            let size = GetFileVersionInfoSizeW(&file, None);
+            if size == 0 {
+                return None;
+            }
+            let mut data = vec![0u8; size as usize];
+            GetFileVersionInfoW(&file, None, size, data.as_mut_ptr().cast()).ok()?;
+
+            let mut languages = Vec::new();
+            let mut ptr: *mut c_void = std::ptr::null_mut();
+            let mut len = 0u32;
+            let table = w!("\\VarFileInfo\\Translation");
+            if VerQueryValueW(data.as_ptr().cast(), table, &mut ptr, &mut len).as_bool() && len >= 4
+            {
+                let pair = ptr.cast::<u16>();
+                languages.push((pair.read_unaligned(), pair.add(1).read_unaligned()));
+            }
+            languages.extend([(0x0409, 0x04B0), (0x0409, 0x04E4), (0, 0x04B0)]);
+
+            for (lang, codepage) in languages {
+                let query = HSTRING::from(format!(
+                    "\\StringFileInfo\\{lang:04x}{codepage:04x}\\FileDescription"
+                ));
+                if VerQueryValueW(data.as_ptr().cast(), &query, &mut ptr, &mut len).as_bool()
+                    && len > 0
+                {
+                    let text = std::slice::from_raw_parts(ptr.cast::<u16>(), len as usize);
+                    let text = String::from_utf16_lossy(text);
+                    let text = text.trim_matches(['\0', ' ']);
+                    if !text.is_empty() {
+                        return Some(text.to_string());
+                    }
+                }
+            }
+            None
+        }
+    }
+
+    /// Time since the last keyboard, mouse or controller use. Only "when", never "what".
+    pub struct Input {
+        pads: [Pad; 4],
+        last_pad_input: Option<Instant>,
+    }
+
+    #[derive(Default, Clone, Copy)]
+    struct Pad {
+        packet: Option<u32>,
+        retry_at: Option<Instant>,
+    }
+
+    impl Input {
+        pub fn new() -> Self {
+            Self { pads: [Pad::default(); 4], last_pad_input: None }
+        }
+
+        /// Seconds since the last input of any kind.
+        pub fn idle_secs(&mut self) -> u64 {
+            self.poll_pads();
+            let keyboard_mouse = last_input_secs();
+            match self.last_pad_input {
+                Some(at) => keyboard_mouse.min(at.elapsed().as_secs()),
+                None => keyboard_mouse,
+            }
+        }
+
+        fn poll_pads(&mut self) {
+            let now = Instant::now();
+            for (slot, pad) in self.pads.iter_mut().enumerate() {
+                // Asking about an empty slot is slow, so those are only retried now and then.
+                if pad.retry_at.is_some_and(|at| now < at) {
+                    continue;
+                }
+                let mut state = XINPUT_STATE::default();
+                // SAFETY: `state` is a valid out pointer; slot is 0..=3.
+                if unsafe { XInputGetState(slot as u32, &mut state) } != 0 {
+                    *pad = Pad { packet: None, retry_at: Some(now + Duration::from_secs(10)) };
+                    continue;
+                }
+                let changed = pad.packet.is_some_and(|p| p != state.dwPacketNumber);
+                if changed && in_use(&state.Gamepad) {
+                    self.last_pad_input = Some(now);
+                }
+                *pad = Pad { packet: Some(state.dwPacketNumber), retry_at: None };
+            }
+        }
+    }
+
+    /// Ignores stick drift, which would otherwise keep an unused controller "active" forever.
+    fn in_use(pad: &XINPUT_GAMEPAD) -> bool {
+        let stick = |v: i16| v.unsigned_abs() > 8000;
+        pad.wButtons.0 != 0
+            || pad.bLeftTrigger > 30
+            || pad.bRightTrigger > 30
+            || [pad.sThumbLX, pad.sThumbLY, pad.sThumbRX, pad.sThumbRY].into_iter().any(stick)
+    }
+
+    fn last_input_secs() -> u64 {
+        let mut info =
+            LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, ..Default::default() };
+        // SAFETY: `cbSize` is set as required. Both values are 32-bit tick counts, so a
+        // wrapping subtraction stays right across the 49-day rollover.
+        unsafe {
+            if !GetLastInputInfo(&mut info).as_bool() {
+                return 0;
+            }
+            u64::from(GetTickCount().wrapping_sub(info.dwTime)) / 1000
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn reads_a_windows_programs_name_and_path() {
+            let name = file_description("C:\\Windows\\System32\\notepad.exe");
+            assert!(name.is_some_and(|n| !n.is_empty()));
+            assert_eq!(file_description("C:\\no\\such\\file.exe"), None);
+
+            let pid = std::process::id();
+            let path = query_path(pid).unwrap();
+            assert!(path.to_lowercase().ends_with(".exe"));
+            // The fallback must agree with the main route.
+            assert_eq!(snapshot_exe(pid).unwrap(), file_name(&path));
+        }
+
+        #[test]
+        fn a_drifting_stick_is_not_input() {
+            let mut pad = XINPUT_GAMEPAD { sThumbLX: 1500, ..Default::default() };
+            assert!(!in_use(&pad));
+            pad.sThumbLX = i16::MIN;
+            assert!(in_use(&pad));
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod stub {
+    /// No app is ever seen outside Windows.
+    pub fn foreground() -> Option<super::Foreground> {
+        None
+    }
+
+    pub fn file_description(_path: &str) -> Option<String> {
+        None
+    }
+
+    pub struct Input;
+
+    impl Input {
+        pub fn new() -> Self {
+            Self
+        }
+
+        pub fn idle_secs(&mut self) -> u64 {
+            0
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub use stub::{Input, file_description, foreground};
+
+impl Default for Input {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fullscreen_is_not_the_same_as_maximized() {
+        let e = |left, top, right, bottom| Edges { left, top, right, bottom };
+        let monitor = e(0, 0, 1920, 1080);
+        assert!(fills_monitor(monitor, monitor));
+        assert!(!fills_monitor(e(-8, -8, 1928, 1088), monitor)); // maximized, hidden taskbar
+        assert!(!fills_monitor(e(-8, -8, 1928, 1040), monitor)); // maximized
+        assert!(fills_monitor(e(1920, 0, 3840, 1080), e(1920, 0, 3840, 1080))); // 2nd monitor
+    }
+
+    #[test]
+    fn shell_parts_are_not_apps() {
+        assert!(is_shell_exe("LockApp.exe"));
+        assert!(!is_shell_exe("explorer.exe")); // File Explorer windows do count
+        assert_eq!(file_name("C:\\a\\b.exe"), "b.exe");
+    }
+}

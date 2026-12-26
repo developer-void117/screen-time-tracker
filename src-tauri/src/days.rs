@@ -1,0 +1,68 @@
+//! Local-day and hour edges as unix seconds, right on days when the clocks change.
+
+use chrono::{DateTime, Days, Duration, NaiveDate, NaiveTime, TimeZone};
+
+/// First moment of a local day. Where the clocks skip midnight, the first time that exists.
+pub fn day_start<Tz: TimeZone>(tz: &Tz, date: NaiveDate) -> i64 {
+    let mut local = date.and_time(NaiveTime::MIN);
+    loop {
+        if let Some(at) = tz.from_local_datetime(&local).earliest() {
+            return at.timestamp();
+        }
+        local += Duration::minutes(15);
+    }
+}
+
+/// Edges of `count` local days starting at `first` (count + 1 values).
+pub fn day_edges<Tz: TimeZone>(tz: &Tz, first: NaiveDate, count: u64) -> Vec<i64> {
+    (0..=count).map(|n| day_start(tz, first + Days::new(n))).collect()
+}
+
+/// Edges of every hour in a local day: 24 hours, or 23 / 25 when the clocks change.
+pub fn hour_edges<Tz: TimeZone>(tz: &Tz, date: NaiveDate) -> Vec<i64> {
+    let end = day_start(tz, date + Days::new(1));
+    let mut edges: Vec<i64> = (day_start(tz, date)..end).step_by(3600).collect();
+    edges.push(end);
+    edges
+}
+
+/// The local date at a unix time.
+pub fn date_at<Tz: TimeZone>(tz: &Tz, at: i64) -> NaiveDate {
+    DateTime::from_timestamp(at, 0).unwrap_or_default().with_timezone(tz).date_naive()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono_tz::Tz;
+
+    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn days_have_the_right_number_of_hours() {
+        let ny: Tz = "America/New_York".parse().unwrap();
+        assert_eq!(hour_edges(&ny, day(2026, 6, 1)).len(), 25); // 24 hours
+        assert_eq!(hour_edges(&ny, day(2026, 3, 8)).len(), 24); // 23, clocks go forward
+        assert_eq!(hour_edges(&ny, day(2026, 11, 1)).len(), 26); // 25, clocks go back
+    }
+
+    #[test]
+    fn half_hour_offsets_and_date_round_trip() {
+        let kolkata: Tz = "Asia/Kolkata".parse().unwrap();
+        let start = day_start(&kolkata, day(2026, 12, 26));
+        assert_eq!(date_at(&kolkata, start), day(2026, 12, 26));
+        assert_eq!(date_at(&kolkata, start - 1), day(2026, 12, 25));
+        assert_eq!(day_edges(&kolkata, day(2026, 12, 20), 7)[6], start);
+    }
+
+    #[test]
+    fn a_day_without_midnight_starts_at_the_first_real_time() {
+        // Santiago skips 00:00-01:00 when summer time starts.
+        let santiago: Tz = "America/Santiago".parse().unwrap();
+        let edges = hour_edges(&santiago, day(2024, 9, 8));
+        assert_eq!(edges.len(), 24); // 23 hours
+        assert_eq!(date_at(&santiago, edges[0]), day(2024, 9, 8));
+    }
+}

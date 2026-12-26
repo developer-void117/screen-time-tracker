@@ -1,0 +1,153 @@
+import { useState } from "react";
+import { api, type AppUsage, type Summary } from "./api";
+import { addDays, CATEGORIES, clock, dayLabel, duration, isoDate } from "./format";
+import { colour, StackedBars, type Bar } from "./StackedBars";
+import { usePolled } from "./usePolled";
+
+const FIRST_APPS = 8;
+
+function AppList({ apps, showLimits }: { apps: AppUsage[]; showLimits: boolean }) {
+  const [all, setAll] = useState(false);
+  const longest = apps[0]?.seconds ?? 1;
+  return (
+    <>
+      <ol className="apps">
+        {(all ? apps : apps.slice(0, FIRST_APPS)).map((a) => (
+          <li key={a.app_id}>
+            <span className="swatch" style={{ background: colour(a.category) }} />
+            <div className="app-name">
+              {a.name}
+              <span className="muted">
+                {a.category}
+                {showLimits &&
+                  a.limit_minutes !== null &&
+                  (a.seconds >= a.limit_minutes * 60
+                    ? ` · limit of ${duration(a.limit_minutes * 60)} reached`
+                    : ` · limit ${duration(a.limit_minutes * 60)}`)}
+              </span>
+            </div>
+            <div className="track">
+              <div
+                style={{
+                  width: `${(100 * a.seconds) / longest}%`,
+                  background: colour(a.category),
+                }}
+              />
+            </div>
+            <span className="number">{duration(a.seconds)}</span>
+          </li>
+        ))}
+      </ol>
+      {apps.length > FIRST_APPS && (
+        <button onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${apps.length} apps`}
+        </button>
+      )}
+    </>
+  );
+}
+
+function CategoryTotals({ summary }: { summary: Summary }) {
+  const used = CATEGORIES.filter((c) => (summary.by_category[c] ?? 0) > 0);
+  return (
+    <ul className="totals">
+      {used.map((c) => (
+        <li key={c}>
+          <span className="muted">
+            <span className="swatch" style={{ background: colour(c) }} /> {c}
+          </span>
+          <b>{duration(summary.by_category[c])}</b>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The Today page (one day by hour) and the Week page (seven days by day). */
+export function Usage({ range }: { range: "day" | "week" }) {
+  // The last day shown; null follows today, also past midnight.
+  const [end, setEnd] = useState<string | null>(null);
+  const { data, error } = usePolled(
+    () => (range === "day" ? api.day(end) : api.week(end)),
+    end ?? "",
+  );
+  const step = range === "day" ? 1 : 7;
+
+  function move(days: number) {
+    const today = isoDate(new Date());
+    const to = addDays(end ?? today, days);
+    setEnd(to >= today ? null : to);
+  }
+
+  if (!data) return <p className="muted">{error ? `Could not load: ${error}` : "Loading…"}</p>;
+
+  const bars: Bar[] = data.buckets.map((b, i) => {
+    if (range === "week") {
+      const day = dayLabel(addDays(data.from, i));
+      return { label: day, title: day, values: b.by_category };
+    }
+    const from = clock(b.start);
+    return {
+      label: i % 3 === 0 ? from : "",
+      title: `${from}–${clock(b.end)}`,
+      values: b.by_category,
+    };
+  });
+  const daysUsed = data.buckets.filter((b) => Object.keys(b.by_category).length > 0).length;
+  const heading =
+    range === "day"
+      ? end === null
+        ? "Today"
+        : dayLabel(data.to)
+      : `${dayLabel(data.from)} – ${dayLabel(data.to)}`;
+
+  return (
+    <>
+      <div className="heading">
+        <h1>{heading}</h1>
+        <div className="nav-buttons">
+          <button onClick={() => move(-step)} aria-label={`Previous ${range}`}>
+            ‹
+          </button>
+          <button onClick={() => move(step)} disabled={end === null} aria-label={`Next ${range}`}>
+            ›
+          </button>
+          {end !== null && (
+            <button onClick={() => setEnd(null)}>
+              {range === "day" ? "Back to today" : "Back to this week"}
+            </button>
+          )}
+        </div>
+      </div>
+      {error && <p className="problem">Could not refresh: {error}</p>}
+      <p className="hero">{duration(data.total)}</p>
+      <p className="muted">
+        {range === "week" && daysUsed > 0
+          ? `Average ${duration(data.total / daysUsed)} on the ${daysUsed === 1 ? "one day" : `${daysUsed} days`} with recorded time`
+          : "Total screen time"}
+      </p>
+      {data.total === 0 ? (
+        <section className="card">
+          <p>Nothing recorded {range === "day" ? "on this day" : "in these days"} yet.</p>
+        </section>
+      ) : (
+        <>
+          <CategoryTotals summary={data} />
+          <section className="card">
+            <h2>{range === "day" ? "By hour" : "By day"}</h2>
+            <StackedBars
+              bars={bars}
+              name={range === "day" ? "Screen time by hour" : "Screen time by day"}
+              unit={range === "day" ? "Time" : "Day"}
+              showTotals={range === "week"}
+            />
+          </section>
+          <section className="card">
+            <h2>Most used apps</h2>
+            <AppList apps={data.apps} showLimits={range === "day"} />
+          </section>
+        </>
+      )}
+    </>
+  );
+}

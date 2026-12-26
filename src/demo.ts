@@ -1,0 +1,128 @@
+import { mockIPC } from "@tauri-apps/api/mocks";
+import type { AppUsage, Bucket, ByCategory, Settings, Summary } from "./api";
+import { addDays, isoDate } from "./format";
+
+/** Made-up apps and times for working on the dashboard in a browser. Never in a release. */
+const settings: Settings = { idle_minutes: 5, paused: false, autostart: true };
+const limits: Record<string, number> = { Games: 120 };
+
+// [name, exe, category, limit, first hour, last hour, share of each hour]
+type Row = [string, string, string, number | null, number, number, number];
+const ROWS: Row[] = [
+  ["Visual Studio Code", "Code.exe", "Work", null, 9, 13, 0.55],
+  ["Google Chrome", "chrome.exe", "Browsing", null, 9, 22, 0.17],
+  ["Hades II", "Hades2.exe", "Games", 90, 19, 21, 0.6],
+  ["Discord", "Discord.exe", "Social", null, 12, 22, 0.08],
+  ["VLC media player", "vlc.exe", "Entertainment", null, 21, 23, 0.4],
+  ["Windows Terminal", "WindowsTerminal.exe", "Work", null, 10, 13, 0.15],
+  ["Spotify", "Spotify.exe", "Entertainment", null, 14, 18, 0.05],
+  ["Microsoft Excel", "EXCEL.EXE", "Work", null, 14, 16, 0.45],
+  ["Notepad", "notepad.exe", "Other", null, 11, 15, 0.05],
+];
+const apps: AppUsage[] = ROWS.map(([name, exe, category, limit_minutes], i) => ({
+  app_id: i + 1,
+  name,
+  exe,
+  category,
+  limit_minutes,
+  seconds: 0,
+}));
+
+function hour(iso: string, h: number): number {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d, h).getTime() / 1000;
+}
+
+function used(app: number, day: string, h: number): number {
+  const [, , , , first, last, share] = ROWS[app];
+  const wobble = 0.7 + (((Number(day.slice(8)) * 7 + app * 5 + h * 3) % 10) / 10) * 0.6;
+  return h >= first && h <= last ? Math.round(3600 * share * wobble) : 0;
+}
+
+function summary(from: string, days: number): Summary {
+  const seconds = apps.map(() => 0);
+  const byHour: Bucket[] = [];
+  const byDay: Bucket[] = [];
+  const add = (to: ByCategory, category: string, s: number) => {
+    if (s > 0) to[category] = (to[category] ?? 0) + s;
+  };
+  for (let d = 0; d < days; d++) {
+    const day = addDays(from, d);
+    const whole: Bucket = { start: hour(day, 0), end: hour(day, 24), by_category: {} };
+    for (let h = 0; h < 24; h++) {
+      const bucket: Bucket = { start: hour(day, h), end: hour(day, h + 1), by_category: {} };
+      const wanted = apps.map((_, i) => used(i, day, h));
+      const fit = Math.min(1, 3500 / wanted.reduce((a, b) => a + b, 0));
+      apps.forEach((a, i) => {
+        const s = Math.round(wanted[i] * fit);
+        seconds[i] += s;
+        add(bucket.by_category, a.category, s);
+        add(whole.by_category, a.category, s);
+      });
+      byHour.push(bucket);
+    }
+    byDay.push(whole);
+  }
+  const by_category: ByCategory = {};
+  apps.forEach((a, i) => add(by_category, a.category, seconds[i]));
+  return {
+    from,
+    to: addDays(from, days - 1),
+    total: seconds.reduce((a, b) => a + b, 0),
+    apps: apps
+      .map((a, i) => ({ ...a, seconds: seconds[i] }))
+      .filter((a) => a.seconds > 0)
+      .sort((a, b) => b.seconds - a.seconds),
+    by_category,
+    buckets: days === 1 ? byHour : byDay,
+  };
+}
+
+export function install() {
+  const today = isoDate(new Date());
+  mockIPC((command, payload) => {
+    const args = (payload ?? {}) as Record<string, never>;
+    const app = apps.find((a) => a.app_id === args.appId);
+    switch (command) {
+      case "day_summary":
+        return summary(args.date ?? today, 1);
+      case "week_summary":
+        return summary(addDays(args.endDate ?? today, -6), 7);
+      case "apps":
+        return summary(addDays(today, -6), 7).apps;
+      case "set_app_category":
+        if (app) app.category = args.category;
+        return;
+      case "set_app_limit":
+        if (app) app.limit_minutes = args.minutes;
+        return;
+      case "category_limits":
+        return { ...limits };
+      case "set_category_limit":
+        if (args.minutes === null) delete limits[args.category];
+        else limits[args.category] = args.minutes;
+        return;
+      case "get_settings":
+        return { ...settings };
+      case "set_idle_minutes":
+        settings.idle_minutes = args.minutes;
+        return;
+      case "set_paused":
+        settings.paused = args.paused;
+        return;
+      case "set_autostart":
+        settings.autostart = args.enabled;
+        return;
+      case "status":
+        return {
+          tracking: !settings.paused,
+          app: "Hades II",
+          category: "Games",
+          since: Math.floor(Date.now() / 1000) - 12 * 60,
+          error: null,
+        };
+      default:
+        throw `not available in the browser preview: ${command}`;
+    }
+  });
+}
