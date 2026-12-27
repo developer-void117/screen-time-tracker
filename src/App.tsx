@@ -71,7 +71,7 @@ export default function App() {
       <aside>
         <div className="brand">
           <img src="/icon.svg" alt="" width={32} height={32} />
-          <span>Screen Time</span>
+          <span>Hourtide</span>
         </div>
         <nav style={{ "--page-index": PAGES.indexOf(page) } as CSSProperties}>
           {PAGES.map((p) => (

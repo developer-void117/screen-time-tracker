@@ -34,7 +34,7 @@ jobs:
         with:
           args: --config src-tauri/tauri.release.conf.json
           tagName: ${{ github.ref_name }}
-          releaseName: Screen Time Tracker ${{ github.ref_name }}
+          releaseName: Hourtide ${{ github.ref_name }}
           releaseBody: >-
             Download the setup file below and run it. Windows may show a blue
             "Windows protected your PC" screen because the app is not signed: choose

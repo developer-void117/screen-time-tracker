@@ -20,7 +20,7 @@ const settings: Settings = {
   theme: "system",
   paused: false,
   autostart: true,
-  version: "0.12.0",
+  version: "0.13.0",
 };
 const limits: Record<string, number> = { Games: 120 };
 
@@ -245,7 +245,7 @@ export function install() {
         focus[0].end = Math.floor(Date.now() / 1000);
         return;
       case "check_for_update":
-        return "0.13.0";
+        return "0.14.0";
       case "status":
         return {
           tracking: !settings.paused,

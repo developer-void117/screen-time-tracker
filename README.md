@@ -1,7 +1,8 @@
-# Screen Time Tracker
+# Hourtide
 
-A small Windows app that records how long you use each app and game. It sits next to the
-clock, and everything it records stays on your PC.
+A screen time tracker for Windows: it records how long you use each app and game. It sits next
+to the clock, and everything it records stays on your PC. Up to version 0.12.0 it was called
+Screen Time Tracker.
 
 - **Dashboard**: screen time for each date of the week, your daily average compared with the
   week before, and your most used app

@@ -1,4 +1,4 @@
-//! Screen Time Tracker: records which app is in front, locally and passively.
+//! Hourtide: records which app is in front, locally and passively.
 
 pub mod breaks;
 pub mod categories;
@@ -47,11 +47,7 @@ pub(crate) fn set_paused(app: &AppHandle, paused: bool) {
         "Pause tracking"
     });
     if let Some(tray) = app.tray_by_id("main") {
-        let _ = tray.set_tooltip(Some(if paused {
-            "Screen Time Tracker (paused)"
-        } else {
-            "Screen Time Tracker"
-        }));
+        let _ = tray.set_tooltip(Some(if paused { "Hourtide (paused)" } else { "Hourtide" }));
     }
 }
 
@@ -190,7 +186,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     app.manage(PauseItem(pause));
 
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("Screen Time Tracker")
+        .tooltip("Hourtide")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -231,7 +227,7 @@ fn tray_hint(app: &AppHandle) {
         notify(
             app,
             "Still tracking",
-            "Screen Time Tracker keeps running next to the clock. Right-click its icon to pause or quit.",
+            "Hourtide keeps running next to the clock. Right-click its icon to pause or quit.",
         );
     }
 }
@@ -294,7 +290,7 @@ pub fn run() {
             commands::install_update,
         ])
         .build(tauri::generate_context!())
-        .expect("could not start Screen Time Tracker")
+        .expect("could not start Hourtide")
         .run(|app, event| match event {
             // No code: the last window closed. Only Quit in the tray ends the app.
             RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
