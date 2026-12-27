@@ -36,6 +36,8 @@
   --social: #e09a10;
   --entertainment: #e8508f;
   --other: #8d93ad;
+  /* Quieter than the categories on purpose. */
+  --idle: #b9c3ee;
   font:
     15px/1.45 "Segoe UI Variable Text",
     "Segoe UI",
@@ -64,6 +66,7 @@
     --social: #cc8a0a;
     --entertainment: #e8508f;
     --other: #7f86a3;
+    --idle: #45508c;
   }
 }
 * {
@@ -437,6 +440,71 @@ input[aria-invalid="true"] {
   width: 10px;
   height: 10px;
   border-radius: 3px;
+}
+.idle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px 36px;
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--idle) 32%, var(--surface)),
+    var(--surface) 55%
+  );
+}
+.idle-time {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.idle-time .avatar {
+  width: 68px;
+  height: 68px;
+}
+.idle-time h2,
+.idle-time p {
+  margin: 0;
+}
+.idle-time .figure {
+  min-height: 0;
+  font-size: 30px;
+}
+.split {
+  display: flex;
+  gap: 3px;
+  height: 14px;
+}
+.split span {
+  flex-basis: 0;
+  min-width: 4px;
+  border-radius: 4px;
+}
+.split-active {
+  background: var(--accent);
+}
+.split-idle {
+  background: var(--idle);
+}
+.idle ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.idle li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.idle .note {
+  margin: 6px 0 0;
+}
+@media (max-width: 760px) {
+  .idle {
+    grid-template-columns: 1fr;
+  }
 }
 .ring-row {
   display: flex;
@@ -966,6 +1034,7 @@ fieldset legend {
     animation: appear 0.6s ease-in;
   }
   .strip,
+  .split,
   .track div {
     transform-origin: left;
     animation: grow-right 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);

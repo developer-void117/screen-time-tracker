@@ -1,7 +1,7 @@
 import { Accent } from "./Accent";
 import { AppIcon } from "./AppIcon";
 import { api } from "./api";
-import { addDays, dayLabel, duration } from "./format";
+import { addDays, dayLabel, duration, IDLE } from "./format";
 import { Icon } from "./icons";
 import { StackedBars, type Bar } from "./StackedBars";
 import { usePolled } from "./usePolled";
@@ -26,6 +26,7 @@ export function AppPage(props: {
   }
 
   const { app, days, hours } = data;
+  const idle = app.category === IDLE;
   const used = days.filter((s) => s > 0);
   // From the first day of use, but always at least a week.
   const first = Math.max(
@@ -60,7 +61,7 @@ export function AppPage(props: {
           <div>
             <h1>{app.name}</h1>
             <span className="muted">
-              {app.category} · {app.exe}
+              {idle ? "The screen was on, but no app was in use" : `${app.category} · ${app.exe}`}
               {app.limit_minutes !== null && ` · limit ${duration(app.limit_minutes * 60)} a day`}
               {app.hidden && " · hidden from your lists"}
             </span>
@@ -81,22 +82,22 @@ export function AppPage(props: {
               </h2>
               <p className="hero">{duration(app.seconds)}</p>
               <p>
-                Used on {used.length} {used.length === 1 ? "day" : "days"}
+                {idle ? "On" : "Used on"} {used.length} {used.length === 1 ? "day" : "days"}
               </p>
             </Accent>
             <section className="card">
               <h2>
-                <Icon name="average" /> On a day you use it
+                <Icon name="average" /> {idle ? "Per day" : "On a day you use it"}
               </h2>
               <p className="figure">{duration(app.seconds / used.length)}</p>
               <p className="muted">on average</p>
             </section>
             <section className="card">
               <h2>
-                <Icon name="Today" /> Longest session
+                <Icon name="Today" /> {idle ? "Longest idle time" : "Longest session"}
               </h2>
               <p className="figure">{duration(data.longest_session)}</p>
-              <p className="muted">without 5 minutes away from it</p>
+              <p className="muted">{idle ? "in one go" : "without 5 minutes away from it"}</p>
             </section>
           </div>
           <section className="card">
@@ -110,7 +111,7 @@ export function AppPage(props: {
             />
           </section>
           <section className="card">
-            <h2>When you use it</h2>
+            <h2>{idle ? "When you are idle" : "When you use it"}</h2>
             <p className="muted note">Time at each hour of the day, all days added up.</p>
             <StackedBars bars={byHour} name={`When you use ${app.name}`} unit="Time" />
           </section>

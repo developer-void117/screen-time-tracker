@@ -3,9 +3,10 @@ import { Accent } from "./Accent";
 import { AppIcon } from "./AppIcon";
 import { AppLink } from "./AppLink";
 import { api, type AppUsage, type Bucket, type Summary } from "./api";
-import { addDays, clock, colour, dayLabel, duration, isoDate, share } from "./format";
+import { addDays, clock, colour, dayLabel, duration, IDLE, isoDate, share } from "./format";
 import { Icon } from "./icons";
 import { CountUp } from "./CountUp";
+import { IdleCard } from "./IdleCard";
 import { Limits } from "./Limits";
 import { Ring } from "./Ring";
 import { StackedBars, type Bar } from "./StackedBars";
@@ -49,11 +50,13 @@ function AppList({ apps }: { apps: AppUsage[] }) {
   );
 }
 
+const usedApps = (summary: Summary) => summary.apps.filter((a) => a.category !== IDLE);
+
 /** The week at a glance: daily average against the week before, top app and total. */
 function WeekTiles({ week, before }: { week: Summary; before: Summary }) {
   const now = Date.now() / 1000;
   const average = averagePerDay(week.buckets, now);
-  const top = week.apps[0];
+  const top = usedApps(week)[0];
   return (
     <div className="tiles">
       <Accent app={top}>
@@ -69,14 +72,21 @@ function WeekTiles({ week, before }: { week: Summary; before: Summary }) {
         <h2>
           <Icon name="top" /> Most used app
         </h2>
-        <p className="figure with-icon">
-          <AppIcon app={top} />
-          <AppLink app={top} />
-        </p>
-        <p className="muted">
-          <span className="swatch" style={{ background: colour(top.category) }} />{" "}
-          {duration(top.seconds)}, {share(top.seconds, week.total)} of your time
-        </p>
+        {top ? (
+          <>
+            {" "}
+            <p className="figure with-icon">
+              <AppIcon app={top} />
+              <AppLink app={top} />
+            </p>
+            <p className="muted">
+              <span className="swatch" style={{ background: colour(top.category) }} />{" "}
+              {duration(top.seconds)}, {share(top.seconds, week.total)} of your time
+            </p>
+          </>
+        ) : (
+          <p className="figure">None yet</p>
+        )}
       </section>
       <section className="card">
         <h2>
@@ -95,7 +105,7 @@ function WeekTiles({ week, before }: { week: Summary; before: Summary }) {
 
 /** The day at a glance: total against the day before, top app and longest stretch. */
 function DayBanner({ day, today }: { day: Summary; today: boolean }) {
-  const top = day.apps[0];
+  const top = usedApps(day)[0];
   const than = today ? "yesterday by this time" : "the day before";
   return (
     <Accent app={top} className="banner">
@@ -249,6 +259,7 @@ export function Usage(props: {
               open={range === "week" ? (i) => openDay(addDays(data.from, i)) : undefined}
             />
           </section>
+          <IdleCard summary={data} period={period} />
           {range === "day" && (
             <section className="card">
               <h2>Your day</h2>
@@ -283,7 +294,7 @@ export function Usage(props: {
               <h2>
                 Most used apps <span className="period">{period}</span>
               </h2>
-              <AppList apps={data.apps} />
+              <AppList apps={usedApps(data)} />
             </section>
           </div>
         </>

@@ -109,6 +109,7 @@ fn notify(app: &AppHandle, title: &str, body: &str) {
 /// One look per second, limits, background time and the weekly summary every minute, and old
 /// history deleted once a day.
 fn spawn_tracker(app: AppHandle, shared: Shared) {
+    platform::watch_screen();
     std::thread::spawn(move || {
         let mut input = platform::Input::new();
         let mut watcher = platform::Watcher::default();
@@ -131,7 +132,8 @@ fn spawn_tracker(app: AppHandle, shared: Shared) {
                 let now = Utc::now().timestamp();
                 let reminder = {
                     let mut engine = shared.engine();
-                    engine.tick(now, seen.as_ref(), idle, platform::file_description);
+                    let screen_on = platform::screen_on();
+                    engine.tick(now, seen.as_ref(), idle, screen_on, platform::file_description);
                     engine.break_reminder(now, seen.as_ref(), idle)
                 };
                 if let Some(text) = reminder {
@@ -150,7 +152,7 @@ fn spawn_tracker(app: AppHandle, shared: Shared) {
 
 fn every_minute(app: &AppHandle, shared: &Shared, today: NaiveDate, waited: Duration) {
     let day = today.to_string();
-    let in_use = shared.engine().now().is_some();
+    let in_use = shared.engine().in_use();
     if in_use {
         let running = platform::running_exes();
         // After sleep the wait is long, but only the last minute is certain.

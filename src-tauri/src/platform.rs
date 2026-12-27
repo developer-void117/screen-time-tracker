@@ -4,6 +4,8 @@
 //! Read-only calls, the same ones Task Manager relies on. This file must never gain hooks,
 //! injection, memory reads, window titles, key contents, screenshots or admin rights.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 /// The program that owns the window in front.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Foreground {
@@ -46,6 +48,14 @@ pub fn is_shell_exe(exe: &str) -> bool {
     .contains(&exe.to_lowercase().as_str())
 }
 
+/// Kept up to date by `watch_screen`.
+static SCREEN_ON: AtomicBool = AtomicBool::new(true);
+
+/// Whether the screen is on (or dimmed), as far as Windows knows.
+pub fn screen_on() -> bool {
+    SCREEN_ON.load(Ordering::Relaxed)
+}
+
 /// Width and height of the icons from `file_icon`.
 pub const ICON_SIZE: i32 = 48;
 
@@ -69,7 +79,9 @@ pub fn file_name(path: &str) -> &str {
 }
 
 #[cfg(windows)]
-pub use win::{Input, Watcher, colour_title_bar, file_description, file_icon, running_exes};
+pub use win::{
+    Input, Watcher, colour_title_bar, file_description, file_icon, running_exes, watch_screen,
+};
 
 #[cfg(windows)]
 mod win {
@@ -77,7 +89,7 @@ mod win {
     use std::ffi::c_void;
     use std::time::{Duration, Instant};
 
-    use windows::Win32::Foundation::{CloseHandle, HWND, RECT};
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, RECT};
     use windows::Win32::Graphics::Dwm::{
         DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute,
     };
@@ -93,7 +105,12 @@ mod win {
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
     };
+    use windows::Win32::System::Power::{
+        DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, POWERBROADCAST_SETTING,
+        PowerSettingRegisterNotification,
+    };
     use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
         QueryFullProcessImageNameW,
@@ -102,8 +119,8 @@ mod win {
     use windows::Win32::UI::Input::XboxController::{XINPUT_GAMEPAD, XINPUT_STATE, XInputGetState};
     use windows::Win32::UI::Shell::SHDefExtractIconW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        DestroyIcon, FindWindowExW, GetClassNameW, GetForegroundWindow, GetIconInfo, GetWindowRect,
-        GetWindowThreadProcessId, HICON, ICONINFO,
+        DEVICE_NOTIFY_CALLBACK, DestroyIcon, FindWindowExW, GetClassNameW, GetForegroundWindow,
+        GetIconInfo, GetWindowRect, GetWindowThreadProcessId, HICON, ICONINFO,
     };
     use windows::core::{HSTRING, PWSTR, w};
 
@@ -214,6 +231,42 @@ mod win {
 
     fn snapshot_exe(pid: u32) -> Option<String> {
         each_process(|id, exe| (id == pid).then_some(exe))
+    }
+
+    /// Ask Windows to say when the screen turns on or off, starting with how it is now. If
+    /// Windows refuses, the screen counts as on.
+    pub fn watch_screen() {
+        // Windows may use these for as long as the app runs, so they are never freed.
+        let request = Box::leak(Box::new(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS {
+            Callback: Some(screen_changed),
+            Context: std::ptr::null_mut(),
+        }));
+        let mut registration = std::ptr::null_mut();
+        // SAFETY: the request lives forever, and the callback only touches an atomic.
+        let _ = unsafe {
+            PowerSettingRegisterNotification(
+                &GUID_CONSOLE_DISPLAY_STATE,
+                DEVICE_NOTIFY_CALLBACK,
+                HANDLE((&raw mut *request).cast()),
+                &mut registration,
+            )
+        };
+    }
+
+    unsafe extern "system" fn screen_changed(
+        _context: *const c_void,
+        _kind: u32,
+        setting: *const c_void,
+    ) -> u32 {
+        if !setting.is_null() {
+            // SAFETY: Windows passes a POWERBROADCAST_SETTING for the setting registered above,
+            // whose data is a number: 0 is off, 1 on, 2 dimmed. Little-endian, so its first
+            // byte is enough.
+            let state =
+                unsafe { (&raw const (*setting.cast::<POWERBROADCAST_SETTING>()).Data[0]).read() };
+            super::SCREEN_ON.store(state != 0, std::sync::atomic::Ordering::Relaxed);
+        }
+        0
     }
 
     /// Colour the title bar of our own window (`0xRRGGBB`). Windows 10 cannot do this and
@@ -511,6 +564,8 @@ mod stub {
         None
     }
 
+    pub fn watch_screen() {}
+
     pub fn running_exes() -> std::collections::HashSet<String> {
         Default::default()
     }
@@ -529,7 +584,7 @@ mod stub {
 }
 
 #[cfg(not(windows))]
-pub use stub::{Input, Watcher, file_description, file_icon, running_exes};
+pub use stub::{Input, Watcher, file_description, file_icon, running_exes, watch_screen};
 
 impl Default for Input {
     fn default() -> Self {
@@ -540,6 +595,17 @@ impl Default for Input {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Needs a real screen that is on, so it is run by hand: `cargo test -- --ignored`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs a screen"]
+    fn windows_reports_whether_the_screen_is_on() {
+        SCREEN_ON.store(false, Ordering::Relaxed);
+        watch_screen();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert!(screen_on());
+    }
 
     #[test]
     fn fullscreen_is_not_the_same_as_maximized() {

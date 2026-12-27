@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Summary } from "./api";
-import { CATEGORIES, colour, duration, share } from "./format";
+import { colour, duration, share, SHOWN } from "./format";
 
 const SIZE = 184;
 const THICK = 22;
@@ -11,7 +11,7 @@ const GAP = 3;
 /** Each category's share of the time, as a ring around the total and in words. */
 export function Ring({ summary, period }: { summary: Summary; period: string }) {
   const [active, setActive] = useState<string | null>(null);
-  const used = CATEGORIES.filter((c) => (summary.by_category[c] ?? 0) > 0);
+  const used = SHOWN.filter((c) => (summary.by_category[c] ?? 0) > 0);
   const shown = active !== null && used.some((c) => c === active) ? active : null;
   const gap = used.length > 1 ? GAP : 0;
   let before = 0;

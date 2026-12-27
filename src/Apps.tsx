@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AppIcon } from "./AppIcon";
 import { AppLink } from "./AppLink";
 import { api, type AppUsage } from "./api";
-import { CATEGORIES, colour, duration, parseLimit } from "./format";
+import { CATEGORIES, colour, duration, IDLE, parseLimit, SHOWN } from "./format";
 import { usePolled } from "./usePolled";
 
 /** A daily limit in minutes, saved on Enter or when leaving the field. */
@@ -64,7 +64,7 @@ function byName(a: AppUsage, b: AppUsage): number {
   return a.name.localeCompare(b.name);
 }
 function order(category: string): number {
-  return (CATEGORIES as readonly string[]).indexOf(category);
+  return (SHOWN as readonly string[]).indexOf(category);
 }
 
 export function Apps() {
@@ -164,32 +164,40 @@ export function Apps() {
                         <AppIcon app={a} />
                         <div>
                           <AppLink app={a} />
-                          <span className="muted exe">{a.exe}</span>
+                          <span className="muted exe">{a.exe || "Screen on, no app in use"}</span>
                         </div>
                       </div>
                     </td>
                     <td className="number">{duration(a.seconds)}</td>
                     <td className="category">
                       <span className="swatch" style={{ background: colour(a.category) }} />
-                      <select
-                        aria-label={`Category of ${a.name}`}
-                        value={a.category}
-                        onChange={(e) => void change(api.setAppCategory(a.app_id, e.target.value))}
-                      >
-                        {CATEGORIES.map((c) => (
-                          <option key={c}>{c}</option>
-                        ))}
-                      </select>
+                      {a.category === IDLE ? (
+                        IDLE
+                      ) : (
+                        <select
+                          aria-label={`Category of ${a.name}`}
+                          value={a.category}
+                          onChange={(e) =>
+                            void change(api.setAppCategory(a.app_id, e.target.value))
+                          }
+                        >
+                          {CATEGORIES.map((c) => (
+                            <option key={c}>{c}</option>
+                          ))}
+                        </select>
+                      )}
                     </td>
                     <td>
-                      <LimitInput
-                        value={a.limit_minutes}
-                        label={`Daily limit for ${a.name}`}
-                        save={async (minutes) => {
-                          await api.setAppLimit(a.app_id, minutes);
-                          await apps.reload();
-                        }}
-                      />
+                      {a.category !== IDLE && (
+                        <LimitInput
+                          value={a.limit_minutes}
+                          label={`Daily limit for ${a.name}`}
+                          save={async (minutes) => {
+                            await api.setAppLimit(a.app_id, minutes);
+                            await apps.reload();
+                          }}
+                        />
+                      )}
                     </td>
                     <td>
                       <button

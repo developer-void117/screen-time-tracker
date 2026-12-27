@@ -6,7 +6,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 
-use crate::categories::{OWN_EXE, default_category, is_category};
+use crate::categories::{IDLE_CATEGORY, OWN_EXE, default_category, is_category};
 
 /// Storage errors, shown to the user as a short message.
 #[derive(Debug, thiserror::Error)]
@@ -191,6 +191,16 @@ impl Store {
         Ok(self.app_id(key)?.expect("app row exists after insert"))
     }
 
+    /// Make sure idle time has its row among the apps.
+    pub fn add_idle(&self, key: &str, now: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO apps (key, exe, name, category, first_seen)
+             VALUES (?1, '', ?2, ?2, ?3)",
+            params![key, IDLE_CATEGORY, now],
+        )?;
+        Ok(())
+    }
+
     /// Where an app was last seen, if known.
     pub fn app_path(&self, app_id: i64) -> Result<Option<String>> {
         let path =
@@ -311,9 +321,11 @@ impl Store {
         Ok(buckets)
     }
 
-    /// The most time recorded in `[from, to)` without a gap of `pause` seconds or more.
+    /// The most time apps were used in `[from, to)` without a gap of `pause` seconds or more.
     pub fn longest_stretch(&self, from: i64, to: i64, pause: i64) -> Result<i64> {
-        let spans: Vec<_> = self.sessions(from, to)?.iter().map(|s| (s.start, s.end)).collect();
+        let sessions = self.sessions(from, to)?;
+        let used = sessions.iter().filter(|s| s.category != IDLE_CATEGORY);
+        let spans: Vec<_> = used.map(|s| (s.start, s.end)).collect();
         Ok(longest(&spans, pause))
     }
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type AppUsage } from "./api";
-import { colour } from "./format";
+import { colour, IDLE } from "./format";
 import { bannerColours } from "./iconColours";
 
 interface LoadedIcon {
@@ -56,7 +56,9 @@ export function useIcon(app: IconApp | undefined): LoadedIcon | null {
 
 /** The app's own icon, or its first letter on its category's colour. */
 export function AppIcon({ app }: { app: IconApp & Pick<AppUsage, "name" | "category"> }) {
-  const loaded = useIcon(app);
+  const idle = app.category === IDLE;
+  const loaded = useIcon(idle ? undefined : app);
+  if (idle) return <img className="avatar" src="/idle.svg" alt="" />;
   if (loaded) return <img className="avatar" src={loaded.url} alt="" />;
   return (
     <span

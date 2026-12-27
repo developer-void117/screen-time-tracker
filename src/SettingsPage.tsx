@@ -44,7 +44,7 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
         throw "choose between 1 and 60 minutes";
       }
       await api.setIdleMinutes(minutes);
-      return `You now count as away after ${minutes} min without input.`;
+      return `Time now counts as idle after ${minutes} min without input.`;
     });
   }
 
@@ -98,10 +98,10 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
         <h2>Tracking</h2>
         <label className="setting">
           <span>
-            Count me as away after
+            Count as idle after
             <span className="muted">
-              Minutes without keyboard, mouse or controller. Fullscreen games and videos always
-              count.
+              Minutes without keyboard, mouse or controller. Idle time is part of your total, but
+              not of an app. Fullscreen games and videos always count for the app.
             </span>
           </span>
           <span className="limit">

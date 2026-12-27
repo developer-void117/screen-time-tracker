@@ -4,6 +4,7 @@
 pub const OWN_EXE: &str = "screen-time-tracker.exe";
 
 /// Every category, in the fixed order the dashboard colours them.
+pub const IDLE_CATEGORY: &str = "Idle";
 pub const CATEGORIES: [&str; 6] = ["Games", "Work", "Browsing", "Social", "Entertainment", "Other"];
 
 /// Folders that game launchers install games into (lower-case, backslash separated).

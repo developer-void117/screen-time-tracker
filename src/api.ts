@@ -78,7 +78,7 @@ export interface Status {
   since: number | null;
   /** Seconds the current app was used today, this time included. */
   today: number;
-  /** The dashboard itself is in front, which is not counted. */
+  /** The dashboard itself is in front, which counts as idle time. */
   viewing: boolean;
   error: string | null;
 }

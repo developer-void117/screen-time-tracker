@@ -6,9 +6,9 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crate::breaks::BreakTimer;
-use crate::categories::{OWN_EXE, app_key, display_name};
+use crate::categories::{IDLE_CATEGORY, OWN_EXE, app_key, display_name};
 use crate::platform::{Foreground, is_shell_exe};
-use crate::sessionizer::{Event, Observation, Sessionizer};
+use crate::sessionizer::{Event, IDLE, Observation, Sessionizer};
 use crate::store::{Result, Store};
 
 /// Default minutes without input before the user counts as away.
@@ -138,7 +138,12 @@ impl Engine {
         })
     }
 
-    /// Whether the dashboard itself is in front, which is not counted.
+    /// Whether an app is being used, and the time is not just idle.
+    pub fn in_use(&self) -> bool {
+        self.current.as_ref().is_some_and(|c| c.category != IDLE_CATEGORY)
+    }
+
+    /// Whether the dashboard itself is in front, which counts as idle time.
     pub fn own_window(&self) -> bool {
         self.own_window
     }
@@ -148,12 +153,14 @@ impl Engine {
         self.last_error.as_deref()
     }
 
-    /// Record one look at the PC. `describe` gives a program's display name from its path.
+    /// Record one look at the PC. With the screen on every second counts: for the app in front,
+    /// or as idle time. `describe` gives a program's display name from its path.
     pub fn tick(
         &mut self,
         now: i64,
         seen: Option<&Foreground>,
         idle_secs: u64,
+        screen_on: bool,
         describe: impl Fn(&str) -> Option<String>,
     ) {
         if self.paused {
@@ -162,7 +169,12 @@ impl Engine {
         self.own_window = seen.is_some_and(|f| f.exe.eq_ignore_ascii_case(OWN_EXE));
         let seen = seen.filter(|_| !self.own_window);
         let observation = Observation {
-            app: seen.map(|f| app_key(&f.path)),
+            app: if self.own_window {
+                Some(IDLE.to_string())
+            } else {
+                seen.map(|f| app_key(&f.path))
+            },
+            screen_on,
             idle_secs,
             fullscreen: seen.is_some_and(|f| f.fullscreen),
         };
@@ -196,7 +208,9 @@ impl Engine {
     /// Add `seconds` of background time to every known app that is running (`running` holds
     /// lower-case exe names) while another app is in use.
     pub fn add_background(&self, day: &str, running: &HashSet<String>, seconds: i64) -> Result<()> {
-        let Some(current) = &self.current else { return Ok(()) };
+        let Some(current) = self.current.as_ref().filter(|_| self.in_use()) else {
+            return Ok(());
+        };
         let known = self.store.app_exes()?;
         // Programs are told apart by exe name here, so each name counts only once.
         let mut done: HashSet<String> = NEVER_BACKGROUND.iter().map(|e| e.to_string()).collect();
@@ -220,6 +234,9 @@ impl Engine {
         self.store.set_setting("summary_sent", week)?;
         let last = self.store.usage_by_app(edges[1], edges[2])?;
         let total: i64 = last.iter().map(|a| a.seconds).sum();
+        let Some(top) = last.iter().find(|a| a.category != IDLE_CATEGORY) else {
+            return Ok(None);
+        };
         if !self.weekly_summary()? || total < 60 {
             return Ok(None);
         }
@@ -232,7 +249,7 @@ impl Engine {
             c if c > 0 => format!(", {} more than the week before", minutes_text(c)),
             c => format!(", {} less than the week before", minutes_text(-c)),
         };
-        Ok(Some(format!("{}{compared}. Most used: {}.", minutes_text(total / 60), last[0].name)))
+        Ok(Some(format!("{}{compared}. Most used: {}.", minutes_text(total / 60), top.name)))
     }
 
     /// End the open session (pause, quit).
@@ -250,6 +267,27 @@ impl Engine {
         self.store.clear_history()
     }
 
+    /// Register an app the first time, or note where it is now.
+    fn know_app(
+        &self,
+        key: &str,
+        seen: &Foreground,
+        describe: &dyn Fn(&str) -> Option<String>,
+        now: i64,
+    ) -> Result<()> {
+        let name = || display_name(describe(&seen.path), &seen.exe);
+        match self.store.app_id(key)? {
+            None => {
+                self.store.add_app(key, &seen.path, &seen.exe, &name(), now)?;
+            }
+            Some(id) if self.store.app_path(id)?.as_deref() != Some(&seen.path) => {
+                self.store.set_app_path(id, &seen.path, &name())?;
+            }
+            Some(_) => {}
+        }
+        Ok(())
+    }
+
     fn apply(
         &mut self,
         events: Vec<Event>,
@@ -259,16 +297,10 @@ impl Engine {
         for event in events {
             match event {
                 Event::Start { app, at } => {
-                    let Some(seen) = seen else { continue };
-                    let name = || display_name(describe(&seen.path), &seen.exe);
-                    match self.store.app_id(&app)? {
-                        None => {
-                            self.store.add_app(&app, &seen.path, &seen.exe, &name(), at)?;
-                        }
-                        Some(id) if self.store.app_path(id)?.as_deref() != Some(&seen.path) => {
-                            self.store.set_app_path(id, &seen.path, &name())?;
-                        }
-                        Some(_) => {}
+                    if app == IDLE {
+                        self.store.add_idle(IDLE, at)?;
+                    } else if let Some(seen) = seen {
+                        self.know_app(&app, seen, describe, at)?;
                     }
                     let (id, name, category) = self.store.app_info(&app)?;
                     let session_id = self.store.start_session(id, at)?;
@@ -366,7 +398,7 @@ mod tests {
 
     fn run(e: &mut Engine, app: &Foreground, from: i64, to: i64) {
         for t in from..=to {
-            e.tick(t, Some(app), 0, |_| None);
+            e.tick(t, Some(app), 0, true, |_| None);
         }
     }
 
@@ -379,7 +411,7 @@ mod tests {
     fn records_apps_with_their_display_name() {
         let mut e = engine();
         let chrome = app("C:\\chrome.exe");
-        e.tick(100, Some(&chrome), 0, |_| Some("Google Chrome".into()));
+        e.tick(100, Some(&chrome), 0, true, |_| Some("Google Chrome".into()));
         assert_eq!(e.now().unwrap().app, "Google Chrome");
         assert_eq!(e.now().unwrap().category, "Browsing");
         run(&mut e, &chrome, 101, 130);
@@ -461,21 +493,45 @@ mod tests {
     }
 
     #[test]
-    fn looking_at_the_dashboard_is_not_counted() {
+    fn looking_at_the_dashboard_is_idle_time() {
         let mut e = engine();
         run(&mut e, &app("C:\\a.exe"), 0, 10);
         let own = app("C:\\s\\Screen-Time-Tracker.exe");
         run(&mut e, &own, 11, 60);
         assert!(e.own_window());
-        assert_eq!(e.now(), None);
+        assert!(!e.in_use());
         run(&mut e, &app("C:\\a.exe"), 61, 70);
         assert!(!e.own_window());
         e.close();
-        assert_eq!(seconds(&e), [("A".into(), 20)]);
+        assert_eq!(seconds(&e), [("Idle".into(), 50), ("A".into(), 20)]);
         // It is still time at the screen, so not a break either.
         e.set_break_minutes(15).unwrap();
         let due = (0..=900).filter(|&t| e.break_reminder(t, Some(&own), 0).is_some()).count();
         assert_eq!(due, 1);
+    }
+
+    #[test]
+    fn every_second_with_the_screen_on_is_in_the_total() {
+        let mut e = engine();
+        let a = app("C:\\a.exe");
+        run(&mut e, &a, 0, 100);
+        // Away from second 100 on; noticed after five minutes.
+        for t in 101..=1000 {
+            e.tick(t, Some(&a), (t - 100) as u64, true, |_| None);
+        }
+        assert!(!e.in_use());
+        // The screen turns itself off, and that does not count.
+        for t in 1001..=2000 {
+            e.tick(t, Some(&a), (t - 100) as u64, false, |_| None);
+        }
+        assert_eq!(e.now(), None);
+        run(&mut e, &a, 2001, 2101);
+        e.close();
+        assert_eq!(seconds(&e), [("Idle".into(), 901), ("A".into(), 200)]);
+        // Idle time is not a stretch at the screen.
+        assert_eq!(e.store.longest_stretch(0, 3000, 300).unwrap(), 100);
+        let idle = e.store.usage_by_app(0, 3000).unwrap().remove(0);
+        assert_eq!((idle.category.as_str(), idle.exe.as_str()), ("Idle", ""));
     }
 
     #[test]

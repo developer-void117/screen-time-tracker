@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AppIcon } from "./AppIcon";
 import type { AppUsage, ByCategory } from "./api";
-import { axisTicks, CATEGORIES, colour, duration } from "./format";
+import { axisTicks, colour, duration, SHOWN } from "./format";
 import { sum } from "./week";
 
 export interface Bar {
@@ -54,7 +54,7 @@ export function StackedBars(props: {
     return () => observer.disconnect();
   }, []);
 
-  const used = CATEGORIES.filter((c) => bars.some((b) => (b.values[c] ?? 0) > 0));
+  const used = SHOWN.filter((c) => bars.some((b) => (b.values[c] ?? 0) > 0));
   const longest = Math.max(0, ...bars.map((b) => sum(b.values)));
   const all = axisTicks(longest);
   // With totals on them the bars use the full height, and no line runs above the longest.

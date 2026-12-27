@@ -8,6 +8,8 @@ clock, and everything it records stays on your PC.
 - **Real app icons** next to every name, and a banner in the colours of your most used app
 - **Today**: the day hour by hour, compared with yesterday, with your longest stretch without a
   break. Point at a bar to see the apps behind it
+- **Idle time**: every minute with the screen on is in your total. When you are away or not
+  using an app, it is shown apart as idle
 - **Your day**: a strip that shows which app you used when
 - **A page for each app**: time per day, longest session and when you usually use it. Click
   any app to open it
@@ -87,13 +89,14 @@ which shows the window, if your PC does not have it.
 - **Background time is a separate list.** Once a minute, while you use the PC, the app looks at
   the public list of running programs. Apps you have used before that are running, but not in
   front, get that minute. No running program is opened for this.
-- **This app itself never counts**, so checking your screen time does not add to it.
-- **Away:** after 5 minutes without input (you can change this) the time stops, and those
-  idle minutes are taken off again.
+- **This app itself is never listed.** Time you look at it counts as idle.
+- **Idle:** after 5 minutes without input (you can change this) the time counts as idle, from
+  your last input on. The empty desktop, the lock screen and this app's own window are idle too.
 - **Fullscreen games and videos always count**, because people watch without touching anything.
 - **Controllers count as input.** A stick that drifts on its own does not.
 - **The daily average** covers days with recorded time. Today is left out until it is over.
-- **Sleep, the lock screen and the empty desktop** do not count.
+- **Screen off, sleep and pausing** do not count. Windows tells the app when it turns the screen
+  off; it cannot see that you pressed the button on the monitor itself.
 - **Games** are recognised by the folder their launcher installs into (Steam, Epic, Riot, Xbox
   and others) or by name. If a guess is wrong, change it on the Apps page.
 

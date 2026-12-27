@@ -274,7 +274,7 @@ pub struct Status {
     since: Option<i64>,
     /// Seconds the current app was used today, this time included.
     today: i64,
-    /// The dashboard itself is in front, which is not counted.
+    /// The dashboard itself is in front, which counts as idle time.
     viewing: bool,
     /// Why time is not being saved right now, if something is wrong.
     error: Option<String>,

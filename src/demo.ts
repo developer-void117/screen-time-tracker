@@ -10,7 +10,7 @@ const settings: Settings = {
   theme: "system",
   paused: false,
   autostart: true,
-  version: "0.8.2",
+  version: "0.9.0",
 };
 const limits: Record<string, number> = { Games: 120 };
 
@@ -26,6 +26,7 @@ const ROWS: Row[] = [
   ["Spotify", "Spotify.exe", "Entertainment", null, 14, 18, 0.05],
   ["Microsoft Excel", "EXCEL.EXE", "Work", null, 14, 16, 0.45],
   ["Notepad", "notepad.exe", "Other", null, 11, 15, 0.05],
+  ["Idle", "", "Idle", null, 9, 23, 0.14],
 ];
 const apps: AppUsage[] = ROWS.map(([name, exe, category, limit_minutes], i) => ({
   app_id: i + 1,
@@ -194,7 +195,7 @@ export function install() {
         settings.autostart = args.enabled;
         return;
       case "check_for_update":
-        return "0.9.0";
+        return "0.10.0";
       case "status":
         return {
           tracking: !settings.paused,

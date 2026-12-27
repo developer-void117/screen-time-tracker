@@ -8,6 +8,12 @@ export const CATEGORIES = [
   "Other",
 ] as const;
 
+/** Time with the screen on but no app in use. Not a category to choose for an app. */
+export const IDLE = "Idle";
+
+/** Everything a chart can show, in the order it is stacked. */
+export const SHOWN = [...CATEGORIES, IDLE] as const;
+
 export function colour(category: string): string {
   return `var(--${category.toLowerCase()})`;
 }
