@@ -53,6 +53,13 @@ pub fn is_shell_exe(exe: &str) -> bool {
     .contains(&exe.to_lowercase().as_str())
 }
 
+/// Whether a window of explorer.exe shows files. Its other windows are parts of Windows, such as
+/// the taskbar, the menu of hidden icons next to the clock and the Alt+Tab view.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn shows_files(class: &str) -> bool {
+    ["CabinetWClass", "ExploreWClass", "OperationStatusWindow", "#32770"].contains(&class)
+}
+
 /// Kept up to date by `watch_screen`.
 static SCREEN_ON: AtomicBool = AtomicBool::new(true);
 
@@ -141,6 +148,7 @@ mod win {
 
     use super::{
         Edges, Foreground, ICON_SIZE, file_name, fills_monitor, icon_to_rgba, is_shell_exe,
+        shows_files,
     };
 
     /// Remembers the program behind the window in front, so a program is only asked about
@@ -201,12 +209,11 @@ mod win {
 
     /// Exe path of the app that owns a window, and whether it can be remembered.
     fn app_path(hwnd: HWND, pid: u32) -> Option<(String, bool)> {
-        if ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"]
-            .contains(&class_name(hwnd).as_str())
+        let path = process_path(pid)?;
+        if file_name(&path).eq_ignore_ascii_case("explorer.exe") && !shows_files(&class_name(hwnd))
         {
             return None;
         }
-        let path = process_path(pid)?;
         if file_name(&path).eq_ignore_ascii_case("ApplicationFrameHost.exe") {
             // Store apps are drawn inside a shared host window; the real app owns the child,
             // which can change while the host window stays.
@@ -795,6 +802,21 @@ mod tests {
         assert_eq!(watcher.behind(), Some(seen.path));
         watcher.used.push((1, 1, "gone.exe".into()));
         assert_ne!(watcher.behind(), Some("gone.exe".into()));
+    }
+
+    #[test]
+    fn parts_of_windows_are_not_file_windows() {
+        assert!(shows_files("CabinetWClass"));
+        for part in [
+            "Progman",
+            "WorkerW",
+            "Shell_TrayWnd",
+            "Shell_SecondaryTrayWnd",
+            "TopLevelWindowForOverflowXamlIsland",
+            "XamlExplorerHostIslandWindow",
+        ] {
+            assert!(!shows_files(part));
+        }
     }
 
     #[test]

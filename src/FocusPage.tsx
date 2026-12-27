@@ -3,17 +3,21 @@ import { api, type FocusSession, type FocusTarget } from "./api";
 import { CATEGORIES, clock, dayLabel, duration, isoDate, share } from "./format";
 import { countdown, parseMinutes, running } from "./focus";
 import { Icon } from "./icons";
+import { Stopwatch } from "./Stopwatch";
 import { usePolled } from "./usePolled";
 
 const LENGTHS = ["25", "50"];
 
-/** The time now, every second. */
+/** The time now in whole seconds, right when each one starts. */
 function useNow(): number {
-  const [now, setNow] = useState(() => Date.now() / 1000);
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now() / 1000), 1000);
-    return () => clearInterval(timer);
-  }, []);
+    const timer = setTimeout(
+      () => setNow(Math.floor(Date.now() / 1000)),
+      1010 - (Date.now() % 1000),
+    );
+    return () => clearTimeout(timer);
+  });
   return now;
 }
 
@@ -60,20 +64,21 @@ function Running(props: { session: FocusSession; ended: () => void; stop: () => 
   useEffect(() => {
     if (over) ended();
   }, [over]);
-  const done = Math.min(1, (now - session.start) / (session.end - session.start));
   return (
     <>
       <section className="card accent focus-now">
-        <h2>
-          <Icon name="Focus" /> Focus on {session.name}
-        </h2>
-        <p className="hero" role="timer">
-          {countdown(left)}
-        </p>
-        <div className="focus-bar" aria-hidden="true">
-          <div style={{ width: `${100 * done}%` }} />
-        </div>
-        <div className="focus-foot">
+        <Stopwatch
+          elapsed={Math.max(0, now - session.start)}
+          total={session.end - session.start}
+          running
+        />
+        <div>
+          <h2>
+            <Icon name="Focus" /> Focus on {session.name}
+          </h2>
+          <p className="hero" role="timer">
+            {countdown(left)}
+          </p>
           <p>
             Until {clock(session.end)}. You can close this window; you get a notification at the
             end.
@@ -98,7 +103,7 @@ function NewSession({ start }: { start: (minutes: number, target: FocusTarget) =
 
   return (
     <form
-      className="card"
+      className="card focus-new"
       onSubmit={(e) => {
         e.preventDefault();
         if (minutes === undefined) return;
@@ -109,68 +114,71 @@ function NewSession({ start }: { start: (minutes: number, target: FocusTarget) =
         );
       }}
     >
-      <h2>New focus session</h2>
-      <fieldset className="setting">
-        <legend>How long</legend>
-        <span className="choices">
-          {[...LENGTHS, "own"].map((l) => (
-            <label key={l}>
+      <Stopwatch elapsed={0} total={1} running={false} />
+      <div>
+        <h2>New focus session</h2>
+        <fieldset className="setting">
+          <legend>How long</legend>
+          <span className="choices">
+            {[...LENGTHS, "own"].map((l) => (
+              <label key={l}>
+                <input
+                  type="radio"
+                  name="length"
+                  checked={length === l}
+                  onChange={() => setLength(l)}
+                />
+                {l === "own" ? "Other" : `${l} min`}
+              </label>
+            ))}
+          </span>
+        </fieldset>
+        {length === "own" && (
+          <label className="setting">
+            <span>
+              Minutes
+              <span className="muted">From 1 to 240</span>
+            </span>
+            <span className="limit">
               <input
-                type="radio"
-                name="length"
-                checked={length === l}
-                onChange={() => setLength(l)}
+                autoFocus
+                inputMode="numeric"
+                value={own}
+                aria-invalid={own !== "" && minutes === undefined}
+                onChange={(e) => setOwn(e.target.value)}
               />
-              {l === "own" ? "Other" : `${l} min`}
-            </label>
-          ))}
-        </span>
-      </fieldset>
-      {length === "own" && (
+              <span className="muted">min</span>
+            </span>
+          </label>
+        )}
         <label className="setting">
           <span>
-            Minutes
-            <span className="muted">From 1 to 240</span>
+            Focus on
+            <span className="muted">Time in anything else is shown apart. Nothing is blocked.</span>
           </span>
-          <span className="limit">
-            <input
-              autoFocus
-              inputMode="numeric"
-              value={own}
-              aria-invalid={own !== "" && minutes === undefined}
-              onChange={(e) => setOwn(e.target.value)}
-            />
-            <span className="muted">min</span>
-          </span>
-        </label>
-      )}
-      <label className="setting">
-        <span>
-          Focus on
-          <span className="muted">Time in anything else is shown apart. Nothing is blocked.</span>
-        </span>
-        <select value={target} onChange={(e) => setTarget(e.target.value)}>
-          <optgroup label="Everything in a category">
-            {CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="One app">
-            {(apps ?? [])
-              .filter((a) => a.exe !== "" && !a.hidden)
-              .map((a) => (
-                <option key={a.app_id} value={a.app_id}>
-                  {a.name}
+          <select value={target} onChange={(e) => setTarget(e.target.value)}>
+            <optgroup label="Everything in a category">
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
                 </option>
               ))}
-          </optgroup>
-        </select>
-      </label>
-      <button className="start" disabled={minutes === undefined}>
-        Start
-      </button>
+            </optgroup>
+            <optgroup label="One app">
+              {(apps ?? [])
+                .filter((a) => a.exe !== "" && !a.hidden)
+                .map((a) => (
+                  <option key={a.app_id} value={a.app_id}>
+                    {a.name}
+                  </option>
+                ))}
+            </optgroup>
+          </select>
+        </label>
+        <button className="start" disabled={minutes === undefined}>
+          Start
+        </button>
+      </div>
     </form>
   );
 }

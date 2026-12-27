@@ -2,6 +2,16 @@
 
 Newest first.
 
+## BUG-015: The menu of hidden icons counted as Windows Explorer
+
+- **Symptom:** After opening the dashboard from the icons next to the clock, the "Now" box showed
+  Windows Explorer instead of the app used before.
+- **Root cause:** Only the desktop and the taskbar were left out by name. The menu of hidden icons
+  and the Alt+Tab view belong to explorer.exe as well.
+- **Fix:** For explorer.exe, only windows that show files count.
+- **Regression test:** `parts_of_windows_are_not_file_windows` in `platform.rs`.
+- **Lesson:** List what counts, not everything that does not.
+
 ## BUG-014: Opening the dashboard took time away from the game
 
 - **Symptom:** While the dashboard was open over a fullscreen game, the game's time stood still.

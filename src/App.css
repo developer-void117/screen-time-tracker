@@ -1025,22 +1025,93 @@ fieldset legend {
   align-items: center;
   gap: 7px;
 }
+.focus-now,
+.focus-new {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  align-items: center;
+  gap: 20px 36px;
+}
 .focus-now .hero {
+  font-size: 64px;
   font-variant-numeric: tabular-nums;
 }
-.focus-bar {
-  height: 8px;
-  margin: 4px 0 14px;
-  overflow: hidden;
+.focus-now button {
+  padding: 8px 24px;
+  color: #ffffff;
   background: rgb(0 0 0 / 0.25);
-  border-radius: 4px;
+  border-color: rgb(255 255 255 / 0.35);
 }
-.focus-bar div {
-  height: 100%;
-  background: #ffffff;
-  border-radius: 4px;
+.focus-now button:hover {
+  background: rgb(0 0 0 / 0.4);
 }
-.focus-foot,
+.stopwatch {
+  --metal: var(--ink-2);
+  --face: var(--slot);
+  --left: var(--calm);
+  --hand: var(--accent);
+  display: block;
+  width: 100%;
+  max-width: 210px;
+  margin: 0 auto;
+  fill: var(--metal);
+}
+.focus-now .stopwatch {
+  --metal: #ffffff;
+  --face: rgb(0 0 0 / 0.28);
+  --left: #ffffff;
+  --hand: #ffd166;
+}
+.stopwatch circle {
+  fill: none;
+}
+.stopwatch .case {
+  fill: var(--face);
+  stroke: var(--metal);
+  stroke-width: 5;
+}
+.stopwatch .ring-back,
+.stopwatch .ring-left {
+  stroke: var(--left);
+  stroke-width: 9;
+}
+.stopwatch .ring-back {
+  opacity: 0.2;
+}
+.stopwatch .mark {
+  stroke: var(--metal);
+  stroke-width: 1.5;
+  opacity: 0.5;
+}
+.stopwatch .five {
+  stroke-width: 2.5;
+  opacity: 1;
+}
+.stopwatch text {
+  font: 600 14px var(--display);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.stopwatch .hand {
+  transform-origin: 100px 124px;
+}
+.stopwatch .hand line {
+  stroke: var(--hand);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.stopwatch .hub {
+  fill: var(--hand);
+}
+@media (max-width: 760px) {
+  .focus-now,
+  .focus-new {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stopwatch {
+    max-width: 170px;
+  }
+}
 .focus-title,
 .focus-split {
   display: flex;
@@ -1048,20 +1119,8 @@ fieldset legend {
   gap: 4px 24px;
   align-items: center;
 }
-.focus-foot,
 .focus-title {
   justify-content: space-between;
-}
-.focus-foot p {
-  margin: 0;
-}
-.focus-foot button {
-  color: #ffffff;
-  background: rgb(0 0 0 / 0.25);
-  border-color: rgb(255 255 255 / 0.35);
-}
-.focus-foot button:hover {
-  background: rgb(0 0 0 / 0.4);
 }
 .focus-split {
   margin: 10px 0 0;
@@ -1097,6 +1156,18 @@ fieldset legend {
 
 /* Short, once, and only when Windows has animations turned on. */
 @media (prefers-reduced-motion: no-preference) {
+  /* A short tick, so nothing is drawn for most of each second. */
+  .stopwatch .hand {
+    transition: transform 0.2s cubic-bezier(0.3, 1.7, 0.6, 1);
+  }
+  .stopwatch.running .pusher {
+    animation: press 0.35s ease-out;
+  }
+  @keyframes press {
+    40% {
+      transform: translateY(7px);
+    }
+  }
   .grow-up {
     transform-box: view-box;
     transform-origin: 0 calc(100% - 24px);
