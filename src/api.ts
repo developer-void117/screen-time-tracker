@@ -57,6 +57,27 @@ export interface Summary {
   timeline: Segment[];
 }
 
+/** What a focus session is for: a category or one app. */
+export interface FocusTarget {
+  category: string | null;
+  app_id: number | null;
+}
+
+/** A focus session and where its time went, so far if it is still running. */
+export interface FocusSession {
+  id: number;
+  start: number;
+  /** When it ended or will end. */
+  end: number;
+  target: FocusTarget;
+  /** Name of the category or app. */
+  name: string;
+  on_target: number;
+  total: number;
+  /** The other apps and idle time, longest first. */
+  elsewhere: AppUsage[];
+}
+
 export type Theme = "system" | "light" | "dark";
 
 export interface Settings {
@@ -108,6 +129,11 @@ export const api = {
   status: () => invoke<Status>("status"),
   exportCsv: (path: string, from: string, to: string) =>
     invoke<number>("export_csv", { path, from, to }),
+  /** Newest first; the first may still be running. */
+  focusSessions: () => invoke<FocusSession[]>("focus_sessions"),
+  startFocus: (minutes: number, target: FocusTarget) =>
+    invoke<void>("start_focus", { minutes, target }),
+  stopFocus: () => invoke<void>("stop_focus"),
   clearHistory: () => invoke<void>("clear_history"),
   /** The newer version, or null when this is the latest. */
   checkForUpdate: () => invoke<string | null>("check_for_update"),

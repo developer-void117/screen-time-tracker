@@ -17,8 +17,8 @@ pub struct Observation {
     pub app: Option<String>,
     /// Seconds since the last keyboard, mouse or controller input.
     pub idle_secs: u64,
-    /// The app in front covers a whole monitor (games, videos): it counts even without input.
-    pub fullscreen: bool,
+    /// The app in front covers a whole monitor or plays a video: it counts even without input.
+    pub watching: bool,
     /// Nothing counts while the screen is off.
     pub screen_on: bool,
 }
@@ -39,7 +39,7 @@ struct Open {
     app: String,
     start: i64,
     last: i64,
-    /// Latest time the user was certainly there: their last input, or a fullscreen tick.
+    /// Latest time the user was certainly there: their last input, or a tick of watching.
     present: i64,
     /// Latest time the app itself was in front.
     in_front: i64,
@@ -48,7 +48,7 @@ struct Open {
 /// The session state machine.
 #[derive(Debug, Clone)]
 pub struct Sessionizer {
-    /// Without input for this long (and not fullscreen), the user is away and time is idle.
+    /// Without input for this long (and not watching), the user is away and time is idle.
     pub idle_limit_secs: u64,
     /// A longer gap between ticks means the PC slept or the tracker was suspended.
     pub max_gap_secs: i64,
@@ -91,11 +91,11 @@ impl Sessionizer {
         }
 
         let last_input = now - obs.idle_secs as i64;
-        let away = obs.idle_secs >= self.idle_limit_secs && !obs.fullscreen;
+        let away = obs.idle_secs >= self.idle_limit_secs && !obs.watching;
         // What to record, and since when it was already so.
         let (app, since) = match (&obs.app, &self.open) {
             (Some(app), _) if !away => (app.as_str(), now),
-            // Time spent watching fullscreen before the user went away still counts for the app.
+            // Time spent watching something before the user went away still counts for the app.
             (_, Some(open)) if away => (IDLE, last_input.max(open.present)),
             // The Start menu or the taskbar for a moment: still the same app.
             (None, Some(open)) if now - open.in_front < SHORT_LOOK && !away => {
@@ -106,7 +106,7 @@ impl Sessionizer {
         };
         let app = app.to_string();
         let in_front = obs.app.is_some() || app == IDLE;
-        let present = if obs.fullscreen { now } else { last_input };
+        let present = if obs.watching { now } else { last_input };
 
         match &mut self.open {
             Some(open) if open.app == app => {
@@ -145,7 +145,7 @@ mod tests {
     use super::*;
 
     fn seen(app: &str, idle: u64) -> Observation {
-        Observation { app: Some(app.into()), idle_secs: idle, fullscreen: false, screen_on: true }
+        Observation { app: Some(app.into()), idle_secs: idle, watching: false, screen_on: true }
     }
 
     /// The app before ended and idle time began, both at `at`.
@@ -154,7 +154,7 @@ mod tests {
     }
 
     fn nothing() -> Observation {
-        Observation { app: None, idle_secs: 0, fullscreen: false, screen_on: true }
+        Observation { app: None, idle_secs: 0, watching: false, screen_on: true }
     }
 
     #[test]
@@ -206,12 +206,8 @@ mod tests {
     #[test]
     fn fullscreen_games_count_without_input() {
         let mut s = Sessionizer::new(300);
-        let game = Observation {
-            app: Some("game".into()),
-            idle_secs: 0,
-            fullscreen: true,
-            screen_on: true,
-        };
+        let game =
+            Observation { app: Some("game".into()), idle_secs: 0, watching: true, screen_on: true };
         s.observe(0, &game);
         let watching = Observation { idle_secs: 5000, ..game.clone() };
         assert_eq!(s.observe(5, &watching), vec![Event::Extend { at: 5 }]);
@@ -223,7 +219,7 @@ mod tests {
         let film = |idle| Observation {
             app: Some("vlc".into()),
             idle_secs: idle,
-            fullscreen: true,
+            watching: true,
             screen_on: true,
         };
         for t in 0..=7200 {

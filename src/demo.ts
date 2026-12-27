@@ -1,5 +1,15 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { AppDetails, AppUsage, Bucket, ByCategory, Segment, Settings, Summary } from "./api";
+import type {
+  AppDetails,
+  AppUsage,
+  Bucket,
+  ByCategory,
+  FocusSession,
+  FocusTarget,
+  Segment,
+  Settings,
+  Summary,
+} from "./api";
 import { addDays, isoDate } from "./format";
 
 /** Made-up apps and times for working on the dashboard in a browser. Never in a release. */
@@ -10,7 +20,7 @@ const settings: Settings = {
   theme: "system",
   paused: false,
   autostart: true,
-  version: "0.10.0",
+  version: "0.11.0",
 };
 const limits: Record<string, number> = { Games: 120 };
 
@@ -121,6 +131,24 @@ function timeline(day: string): Segment[] {
   return segments;
 }
 
+const focus: FocusSession[] = [
+  [2, 25, "Work", 1320, [4, 120], [10, 60]],
+  [26, 50, "Work", 2100, [2, 540], [4, 360]],
+].map(([hoursAgo, minutes, name, on_target, ...rest], i) => {
+  const start = Math.floor(Date.now() / 1000) - Number(hoursAgo) * 3600;
+  const elsewhere = (rest as number[][]).map(([id, seconds]) => ({ ...apps[id - 1], seconds }));
+  return {
+    id: 2 - i,
+    start,
+    end: start + Number(minutes) * 60,
+    target: { category: String(name), app_id: null },
+    name: String(name),
+    on_target: Number(on_target),
+    total: elsewhere.reduce((sum, a) => sum + a.seconds, Number(on_target)),
+    elsewhere,
+  };
+});
+
 function details(appId: number, today: string): AppDetails {
   const from = addDays(today, -29);
   const days = Array.from({ length: 30 }, (_, d) =>
@@ -194,8 +222,30 @@ export function install() {
       case "set_autostart":
         settings.autostart = args.enabled;
         return;
+      case "focus_sessions":
+        return focus.map((f) => ({ ...f }));
+      case "start_focus": {
+        // Starts five minutes in, to have something to show.
+        const target = args.target as FocusTarget;
+        const start = Math.floor(Date.now() / 1000) - 300;
+        focus.unshift({
+          ...focus[0],
+          id: focus.length + 1,
+          start,
+          end: start + args.minutes * 60,
+          target,
+          name: target.category ?? apps.find((a) => a.app_id === target.app_id)!.name,
+          on_target: 240,
+          total: 300,
+          elsewhere: [{ ...apps[3], seconds: 60 }],
+        });
+        return;
+      }
+      case "stop_focus":
+        focus[0].end = Math.floor(Date.now() / 1000);
+        return;
       case "check_for_update":
-        return "0.11.0";
+        return "0.12.0";
       case "status":
         return {
           tracking: !settings.paused,

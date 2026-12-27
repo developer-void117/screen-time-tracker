@@ -101,7 +101,7 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
             Count as idle after
             <span className="muted">
               Minutes without keyboard, mouse or controller. Idle time is part of your total, but
-              not of an app. Fullscreen games and videos always count for the app.
+              not of an app. Fullscreen games and videos that play always count for the app.
             </span>
           </span>
           <span className="limit">

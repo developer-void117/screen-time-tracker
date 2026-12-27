@@ -9,7 +9,7 @@ use crate::breaks::BreakTimer;
 use crate::categories::{IDLE_CATEGORY, OWN_EXE, app_key, display_name};
 use crate::platform::{Foreground, file_name, is_shell_exe};
 use crate::sessionizer::{Event, IDLE, Observation, Sessionizer};
-use crate::store::{Result, Store};
+use crate::store::{FocusTarget, Result, Store, StoreError};
 
 /// Default minutes without input before the user counts as away.
 pub const DEFAULT_IDLE_MINUTES: u64 = 5;
@@ -54,6 +54,8 @@ pub struct Engine {
     /// Seconds each app, or idle time, was counted since background time was last added.
     in_front: HashMap<i64, i64>,
     last_tick: Option<i64>,
+    /// The newest focus session and its end, until its message was given.
+    focus: Option<(i64, i64)>,
 }
 
 impl Engine {
@@ -66,7 +68,9 @@ impl Engine {
             .setting("break_minutes")?
             .and_then(|v| v.parse().ok())
             .unwrap_or(DEFAULT_BREAK_MINUTES);
+        let focus = store.focus_rows(1)?.first().map(|f| (f.id, f.end));
         Ok(Self {
+            focus,
             breaks: BreakTimer::default(),
             break_minutes,
             store,
@@ -171,6 +175,7 @@ impl Engine {
             path: path.clone(),
             exe: file_name(path).to_string(),
             fullscreen: false,
+            playing: false,
             behind: None,
         });
         let seen = if own_window { before.as_ref() } else { seen };
@@ -181,7 +186,7 @@ impl Engine {
             },
             screen_on,
             idle_secs,
-            fullscreen: seen.is_some_and(|f| f.fullscreen),
+            watching: seen.is_some_and(|f| f.fullscreen || f.playing),
         };
         let events = self.sessionizer.observe(now, &observation);
         match self.apply(events, seen, &describe) {
@@ -207,12 +212,60 @@ impl Engine {
         seen: Option<&Foreground>,
         idle_secs: u64,
     ) -> Option<String> {
-        let present = seen.map(|f| if f.fullscreen { now } else { now - idle_secs as i64 });
+        let present =
+            seen.map(|f| if f.fullscreen || f.playing { now } else { now - idle_secs as i64 });
         let length = self.breaks.observe(now, present, self.break_minutes * 60)?;
         Some(format!(
             "You have been at the screen for {} without a break.",
             minutes_text(length / 60)
         ))
+    }
+
+    /// Start a focus session of `minutes` on a category or an app.
+    pub fn start_focus(&mut self, now: i64, minutes: i64, target: &FocusTarget) -> Result<()> {
+        if !(1..=240).contains(&minutes) {
+            return Err(StoreError::Invalid("choose between 1 minute and 4 hours".into()));
+        }
+        if self.focus.is_some_and(|f| now < f.1) {
+            return Err(StoreError::Invalid("a focus session is already running".into()));
+        }
+        let end = now + minutes * 60;
+        self.focus = Some((self.store.add_focus(now, end, target)?, end));
+        Ok(())
+    }
+
+    /// End the running focus session now. One of under a minute is forgotten.
+    pub fn stop_focus(&mut self, now: i64) -> Result<()> {
+        if let Some((id, _)) = self.focus.filter(|f| now < f.1) {
+            self.store.end_focus(id, now)?;
+            self.focus = None;
+        }
+        Ok(())
+    }
+
+    /// The message for a focus session that just ended. Nothing if it ended while the PC slept
+    /// or this app was closed.
+    pub fn focus_done(&mut self, now: i64) -> Result<Option<String>> {
+        let Some((id, _)) = self.focus.take_if(|f| now >= f.1) else { return Ok(None) };
+        let Some(f) = self.store.focus_rows(1)?.into_iter().find(|f| f.id == id) else {
+            return Ok(None);
+        };
+        if now - f.end > 60 {
+            return Ok(None);
+        }
+        // The open session is saved every few seconds, so round to the nearest minute.
+        let minutes = |seconds: i64| minutes_text((seconds + 30) / 60);
+        let result = self.store.focus_result(f)?;
+        let mut text = format!(
+            "{} of {} went to {}.",
+            minutes(result.on_target),
+            minutes(result.focus.end - result.focus.start),
+            result.name
+        );
+        if let Some(other) = result.elsewhere.first().filter(|a| a.seconds >= 60) {
+            text += &format!(" Next was {} with {}.", other.name, minutes(other.seconds));
+        }
+        Ok(Some(text))
     }
 
     /// Whether any screen time has passed since background time was last added.
@@ -279,6 +332,7 @@ impl Engine {
     /// Delete all history. The app in front starts a fresh session on the next tick.
     pub fn clear_history(&mut self) -> Result<()> {
         self.close();
+        self.focus = None;
         self.store.clear_history()
     }
 
@@ -408,6 +462,7 @@ mod tests {
             path: path.into(),
             exe: crate::platform::file_name(path).into(),
             fullscreen: false,
+            playing: false,
             behind: None,
         }
     }
@@ -612,6 +667,72 @@ mod tests {
         e.add_background("2026-12-26", &["game.exe".to_string()].into()).unwrap();
         let apps = e.store.background_by_app("2026-12-26", "2026-12-26").unwrap();
         assert_eq!(apps.iter().map(|a| a.seconds).collect::<Vec<_>>(), [60]);
+    }
+
+    #[test]
+    fn a_video_in_a_window_counts_until_it_stops() {
+        let mut e = engine();
+        let browser = app("C:\\chrome.exe");
+        let video = Foreground { playing: true, ..browser.clone() };
+        run(&mut e, &browser, 0, 10);
+        for t in 11..=2000 {
+            e.tick(t, Some(&video), (t - 10) as u64, true, |_| None);
+            assert_eq!(e.now().unwrap().app, "Chrome");
+        }
+        // The video ended and nobody is there: idle from then on.
+        for t in 2001..=2500 {
+            e.tick(t, Some(&browser), (t - 10) as u64, true, |_| None);
+        }
+        e.close();
+        assert_eq!(seconds(&e), [("Chrome".into(), 2000), ("Idle".into(), 500)]);
+    }
+
+    #[test]
+    fn a_focus_session_says_where_its_time_went() {
+        let mut e = engine();
+        let work = FocusTarget { category: Some("Work".into()), app_id: None };
+        e.start_focus(1000, 25, &work).unwrap();
+        assert!(e.start_focus(1001, 25, &work).is_err());
+        run(&mut e, &app("C:\\code.exe"), 900, 2200);
+        run(&mut e, &app("C:\\discord.exe"), 2201, 2380);
+        run(&mut e, &app("C:\\code.exe"), 2381, 2499);
+        assert_eq!(e.focus_done(2499).unwrap(), None);
+        run(&mut e, &app("C:\\code.exe"), 2500, 2600);
+        let text = e.focus_done(2500).unwrap().unwrap();
+        assert_eq!(text, "22 min of 25 min went to Work. Next was Discord with 3 min.");
+        assert_eq!(e.focus_done(2501).unwrap(), None);
+        let result = e.store.focus_result(e.store.focus_rows(9).unwrap().remove(0)).unwrap();
+        assert_eq!((result.on_target, result.total), (1320, 1500));
+
+        // One app can be the target too; the message is not given late.
+        let id = e.store.app_info("c:\\code.exe").unwrap().0;
+        let code = FocusTarget { category: None, app_id: Some(id) };
+        e.start_focus(3000, 10, &code).unwrap();
+        assert_eq!(e.focus_done(9000).unwrap(), None);
+        // Stopped early: it keeps the time it had, and a very short one is forgotten.
+        e.start_focus(10_000, 10, &code).unwrap();
+        let mut e = Engine::new(e.store).unwrap();
+        assert!(e.start_focus(10_100, 10, &code).is_err());
+        e.stop_focus(10_120).unwrap();
+        e.start_focus(11_000, 10, &code).unwrap();
+        e.stop_focus(11_020).unwrap();
+        assert_eq!(e.focus_done(12_000).unwrap(), None);
+        let ends: Vec<i64> = e.store.focus_rows(9).unwrap().iter().map(|f| f.end).collect();
+        assert_eq!(ends, [10_120, 3600, 2500]);
+        // Neither, both or an unknown target is refused.
+        for target in [
+            FocusTarget { category: None, app_id: None },
+            FocusTarget { category: Some("Work".into()), app_id: Some(id) },
+            FocusTarget { category: Some("Nonsense".into()), app_id: None },
+            FocusTarget { category: None, app_id: Some(999) },
+        ] {
+            assert!(e.start_focus(20_000, 25, &target).is_err());
+        }
+        e.clear_history().unwrap();
+        assert!(e.store.focus_rows(9).unwrap().is_empty());
+        e.start_focus(20_000, 25, &work).unwrap();
+        e.store.delete_before(21_500).unwrap();
+        assert!(e.store.focus_rows(9).unwrap().is_empty());
     }
 
     #[test]

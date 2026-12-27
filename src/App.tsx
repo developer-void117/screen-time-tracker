@@ -5,13 +5,14 @@ import { OpenApp } from "./AppLink";
 import { AppPage } from "./AppPage";
 import { Apps } from "./Apps";
 import { duration, isoDate } from "./format";
+import { FocusPage } from "./FocusPage";
 import { Icon } from "./icons";
 import { SettingsPage } from "./SettingsPage";
 import { Usage } from "./Usage";
 import { usePolled } from "./usePolled";
 import "./App.css";
 
-const PAGES = ["Dashboard", "Today", "Apps", "Settings"] as const;
+const PAGES = ["Dashboard", "Today", "Focus", "Apps", "Settings"] as const;
 type Page = (typeof PAGES)[number];
 
 /** What the window shows: a page, the last day on it (null is today), and an app opened on it. */
@@ -99,6 +100,7 @@ export default function App() {
               <>
                 {page === "Dashboard" && <Usage key="week" range="week" {...usage} />}
                 {page === "Today" && <Usage key="day" range="day" {...usage} />}
+                {page === "Focus" && <FocusPage />}
                 {page === "Apps" && <Apps />}
                 {page === "Settings" && <SettingsPage onChange={() => void status.reload()} />}
               </>

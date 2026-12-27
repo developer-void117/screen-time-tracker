@@ -11,7 +11,9 @@ use tauri_plugin_updater::UpdaterExt;
 use crate::Shared;
 use crate::breaks::BREAK_SECS;
 use crate::days::{by_hour_of_day, day_edges, day_start, hour_edges};
-use crate::store::{AppUsage, Bucket, Segment, SessionRow, Store, StoreError, longest};
+use crate::store::{
+    AppUsage, Bucket, FocusResult, FocusTarget, Segment, SessionRow, Store, StoreError, longest,
+};
 
 type Reply<T> = Result<T, String>;
 
@@ -312,6 +314,27 @@ pub fn export_csv(
     let rows = shared.engine().store.sessions(start, end).map_err(text)?;
     std::fs::write(path, csv(&rows)).map_err(text)?;
     Ok(rows.len())
+}
+
+/// Focus sessions shown on their page.
+const FOCUS_SHOWN: i64 = 20;
+
+/// The last focus sessions, newest first; the first may still be running.
+#[tauri::command]
+pub fn focus_sessions(shared: State<Shared>) -> Reply<Vec<FocusResult>> {
+    let store = &shared.engine().store;
+    let rows = store.focus_rows(FOCUS_SHOWN).map_err(text)?;
+    rows.into_iter().map(|f| store.focus_result(f).map_err(text)).collect()
+}
+
+#[tauri::command]
+pub fn start_focus(shared: State<Shared>, minutes: i64, target: FocusTarget) -> Reply<()> {
+    shared.engine().start_focus(Local::now().timestamp(), minutes, &target).map_err(text)
+}
+
+#[tauri::command]
+pub fn stop_focus(shared: State<Shared>) -> Reply<()> {
+    shared.engine().stop_focus(Local::now().timestamp()).map_err(text)
 }
 
 #[tauri::command]

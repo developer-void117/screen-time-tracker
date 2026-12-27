@@ -36,7 +36,10 @@ export function Updates({ version }: { version: string }) {
     latest: "You have the latest version.",
     available: "version" in state ? `Version ${state.version} is available.` : "",
     installing: "Downloading the update. The app will restart by itself…",
-    failed: "reason" in state ? `That did not work. Check your internet connection and try again. (${state.reason})` : "",
+    failed:
+      "reason" in state
+        ? `That did not work. Check your internet connection and try again. (${state.reason})`
+        : "",
   }[state.step];
 
   return (

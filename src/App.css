@@ -116,7 +116,7 @@ nav {
 nav::before {
   position: absolute;
   inset: 0 0 auto;
-  height: calc((100% - 3 * 4px) / 4);
+  height: calc((100% - 4 * 4px) / 5);
   content: "";
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   border-radius: 10px;
@@ -1024,6 +1024,75 @@ fieldset legend {
   display: flex;
   align-items: center;
   gap: 7px;
+}
+.focus-now .hero {
+  font-variant-numeric: tabular-nums;
+}
+.focus-bar {
+  height: 8px;
+  margin: 4px 0 14px;
+  overflow: hidden;
+  background: rgb(0 0 0 / 0.25);
+  border-radius: 4px;
+}
+.focus-bar div {
+  height: 100%;
+  background: #ffffff;
+  border-radius: 4px;
+}
+.focus-foot,
+.focus-title,
+.focus-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  align-items: center;
+}
+.focus-foot,
+.focus-title {
+  justify-content: space-between;
+}
+.focus-foot p {
+  margin: 0;
+}
+.focus-foot button {
+  color: #ffffff;
+  background: rgb(0 0 0 / 0.25);
+  border-color: rgb(255 255 255 / 0.35);
+}
+.focus-foot button:hover {
+  background: rgb(0 0 0 / 0.4);
+}
+.focus-split {
+  margin: 10px 0 0;
+}
+.focus-split + .note {
+  margin: 4px 0 0;
+}
+.focus-title {
+  margin-bottom: 8px;
+}
+.focus-list {
+  display: grid;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.focus-list li + li {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.start {
+  margin-top: 8px;
+  padding: 9px 28px;
+  color: #ffffff;
+  font-weight: 600;
+  background: var(--hero-from);
+  border-color: transparent;
+}
+.start:not(:disabled):hover {
+  background: color-mix(in srgb, var(--hero-from) 85%, #000000);
 }
 
 /* Short, once, and only when Windows has animations turned on. */

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::categories::{IDLE_CATEGORY, OWN_EXE, default_category, is_category};
 
@@ -51,6 +51,36 @@ pub struct Segment {
     pub app_id: i64,
     pub start: i64,
     pub end: i64,
+}
+
+/// What a focus session is for: a category or one app.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FocusTarget {
+    pub category: Option<String>,
+    pub app_id: Option<i64>,
+}
+
+/// A stretch of time set aside for something.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Focus {
+    pub id: i64,
+    pub start: i64,
+    /// When it ended or will end.
+    pub end: i64,
+    pub target: FocusTarget,
+}
+
+/// A focus session and where its time went, so far if it is still running.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct FocusResult {
+    #[serde(flatten)]
+    pub focus: Focus,
+    /// Name of the category or app.
+    pub name: String,
+    pub on_target: i64,
+    pub total: i64,
+    /// The other apps and idle time, longest first.
+    pub elsewhere: Vec<AppUsage>,
 }
 
 /// Looking away from an app for this long (seconds) does not split it in the timeline.
@@ -116,6 +146,13 @@ CREATE TABLE IF NOT EXISTS background (
     app_id INTEGER NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
     seconds INTEGER NOT NULL,
     PRIMARY KEY (day, app_id)
+);
+CREATE TABLE IF NOT EXISTS focus (
+    id INTEGER PRIMARY KEY,
+    start INTEGER NOT NULL,
+    end INTEGER NOT NULL,
+    category TEXT,
+    app_id INTEGER REFERENCES apps(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS category_limits (
     category TEXT PRIMARY KEY,
@@ -488,21 +525,81 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Save a focus session with its planned end; returns its id.
+    pub fn add_focus(&self, start: i64, end: i64, target: &FocusTarget) -> Result<i64> {
+        let known = match (&target.category, target.app_id) {
+            (Some(c), None) => is_category(c),
+            (None, Some(id)) => {
+                self.conn
+                    .query_row("SELECT COUNT(*) FROM apps WHERE id = ?1", [id], |r| r.get(0))?
+            }
+            _ => false,
+        };
+        if !known {
+            return Err(StoreError::Invalid("choose a category or an app to focus on".into()));
+        }
+        self.conn.execute(
+            "INSERT INTO focus (start, end, category, app_id) VALUES (?1, ?2, ?3, ?4)",
+            params![start, end, target.category, target.app_id],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// End a focus session early, and forget it if it lasted under a minute.
+    pub fn end_focus(&self, id: i64, end: i64) -> Result<()> {
+        self.conn.execute("UPDATE focus SET end = ?2 WHERE id = ?1", [id, end])?;
+        self.conn.execute("DELETE FROM focus WHERE id = ?1 AND end - start < 60", [id])?;
+        Ok(())
+    }
+
+    /// The last `count` focus sessions, newest first.
+    pub fn focus_rows(&self, count: i64) -> Result<Vec<Focus>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, start, end, category, app_id FROM focus ORDER BY start DESC, id DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([count], |r| {
+            let target = FocusTarget { category: r.get(3)?, app_id: r.get(4)? };
+            Ok(Focus { id: r.get(0)?, start: r.get(1)?, end: r.get(2)?, target })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Where the time of a focus session went.
+    pub fn focus_result(&self, focus: Focus) -> Result<FocusResult> {
+        let FocusTarget { category, app_id } = &focus.target;
+        let name = match (category, app_id) {
+            (Some(c), _) => c.clone(),
+            (_, id) => {
+                self.conn.query_row("SELECT name FROM apps WHERE id = ?1", [id], |r| r.get(0))?
+            }
+        };
+        let apps = self.usage_by_app(focus.start, focus.end)?;
+        let total = apps.iter().map(|a| a.seconds).sum();
+        let (on, elsewhere): (Vec<_>, Vec<_>) = apps
+            .into_iter()
+            .partition(|a| Some(a.app_id) == *app_id || Some(&a.category) == category.as_ref());
+        let on_target = on.iter().map(|a| a.seconds).sum();
+        Ok(FocusResult { focus, name, on_target, total, elsewhere })
+    }
+
     /// Delete background time from before `day`.
     pub fn delete_background_before(&self, day: &str) -> Result<usize> {
         Ok(self.conn.execute("DELETE FROM background WHERE day < ?1", [day])?)
     }
 
-    /// Delete sessions that ended by `cutoff`. Apps stay, with their categories and limits.
+    /// Delete sessions and focus sessions that ended by `cutoff`. Apps stay, with their categories and limits.
     pub fn delete_before(&self, cutoff: i64) -> Result<usize> {
+        self.conn.execute("DELETE FROM focus WHERE end <= ?1", [cutoff])?;
         Ok(self.conn.execute("DELETE FROM sessions WHERE end <= ?1", [cutoff])?)
     }
 
     /// Delete every session and app, with the apps' own categories and limits. Category
     /// limits and settings stay.
     pub fn clear_history(&self) -> Result<()> {
-        self.conn
-            .execute_batch("DELETE FROM sessions; DELETE FROM background; DELETE FROM apps;")?;
+        self.conn.execute_batch(
+            "DELETE FROM sessions; DELETE FROM background; DELETE FROM focus; DELETE FROM apps;",
+        )?;
         Ok(())
     }
 }

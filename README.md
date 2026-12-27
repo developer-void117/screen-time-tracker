@@ -16,6 +16,8 @@ clock, and everything it records stays on your PC.
 - **Apps**: search, sort, hide the ones you do not care about, put each app in a category and set daily limits, for an app or a whole category
 - **Limits**: see how much is left, and get one reminder when you reach one. Nothing is ever
   blocked
+- **Focus timer**: set 25, 50 or any number of minutes aside for a category or an app. You get a
+  notification at the end and see how much of the time really went there
 - **Break reminder** after 2 hours without a break; choose another time or turn it off
 - **Weekly summary** in one notification when a new week starts
 - **Background time**: how long apps were open behind the one you used, kept apart from your
@@ -31,6 +33,7 @@ clock, and everything it records stays on your PC.
 
 ![Dashboard, light](docs/screenshots/dashboard-light.png)
 ![Today](docs/screenshots/today-light.png)
+![Focus timer](docs/screenshots/focus-dark.png)
 ![Apps](docs/screenshots/apps-light.png)
 ![Settings](docs/screenshots/settings-dark.png)
 
@@ -75,7 +78,7 @@ behave. All the code that talks to Windows is in one file you can check:
 
 ## Privacy
 
-The app saves app names, file locations, start and end times, and your settings. They go in
+The app saves app names, file locations, start and end times, your focus sessions and settings. They go in
 one file, `%APPDATA%\dev.screentime.tracker\tracker.sqlite3`. History older than 2 months is
 deleted automatically, so export it first if you want to keep it. There is no account.
 
@@ -95,6 +98,10 @@ which shows the window, if your PC does not have it.
 - **Idle:** after 5 minutes without input (you can change this) the time counts as idle, from
   your last input on. The empty desktop and the lock screen are idle too.
 - **Fullscreen games and videos always count**, because people watch without touching anything.
+- **Videos in a window count too.** After 20 seconds without input the app asks Windows two
+  things: is a program keeping the screen on, as players do during a video, and is the app in
+  front making sound, as the volume mixer shows. It never learns what is playing. Music alone
+  does not count, and neither does a video without sound.
 - **Controllers count as input.** A stick that drifts on its own does not.
 - **The daily average** covers days with recorded time. Today is left out until it is over.
 - **Screen off, sleep and pausing** do not count. Windows tells the app when it turns the screen
@@ -119,7 +126,9 @@ changes, not every second.
 
 - Windows only.
 - A fullscreen game left running while you are away still counts.
-- One app counts at a time, also with several monitors.
+- One app counts at a time, also with several monitors. A video on the other monitor does not
+  count while a different app is in front.
+- A video left playing while you are away still counts.
 - All websites count as your browser, because the app does not look at pages or titles.
 - Limits are checked once a minute, and Windows may hold back notifications during a game.
 - Background time can be up to a minute off when a program starts or closes, and one that keeps running after you close

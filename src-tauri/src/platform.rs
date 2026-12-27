@@ -15,6 +15,8 @@ pub struct Foreground {
     pub exe: String,
     /// The window covers exactly one whole monitor.
     pub fullscreen: bool,
+    /// It plays a video with sound, also when that does not fill the screen.
+    pub playing: bool,
     /// Only when this app's own window is in front: the path of the app used before it, if
     /// that still has a window open.
     pub behind: Option<String>,
@@ -83,7 +85,8 @@ pub fn file_name(path: &str) -> &str {
 
 #[cfg(windows)]
 pub use win::{
-    Input, Watcher, colour_title_bar, file_description, file_icon, running_exes, watch_screen,
+    Input, Player, Watcher, colour_title_bar, file_description, file_icon, running_exes,
+    watch_screen,
 };
 
 #[cfg(windows)]
@@ -101,16 +104,23 @@ mod win {
         GetMonitorInfoW, HBITMAP, HDC, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow,
         ReleaseDC,
     };
+    use windows::Win32::Media::Audio::{
+        AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2,
+        IMMDeviceEnumerator, MMDeviceEnumerator, eRender,
+    };
     use windows::Win32::Storage::FileSystem::{
         GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+    };
+    use windows::Win32::System::Com::{
+        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
     };
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
     };
     use windows::Win32::System::Power::{
-        DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, POWERBROADCAST_SETTING,
-        PowerSettingRegisterNotification,
+        CallNtPowerInformation, DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, ES_DISPLAY_REQUIRED,
+        POWERBROADCAST_SETTING, PowerSettingRegisterNotification, SystemExecutionState,
     };
     use windows::Win32::System::SystemInformation::GetTickCount;
     use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
@@ -125,7 +135,7 @@ mod win {
         DEVICE_NOTIFY_CALLBACK, DestroyIcon, FindWindowExW, GetClassNameW, GetForegroundWindow,
         GetIconInfo, GetWindowRect, GetWindowThreadProcessId, HICON, ICONINFO, IsWindowVisible,
     };
-    use windows::core::{HSTRING, PWSTR, w};
+    use windows::core::{HSTRING, Interface, PWSTR, w};
 
     use crate::categories::OWN_EXE;
 
@@ -210,7 +220,13 @@ mod win {
         if is_shell_exe(&exe) {
             return None;
         }
-        Some(Foreground { exe, path, fullscreen: is_fullscreen(hwnd), behind: None })
+        Some(Foreground {
+            exe,
+            path,
+            fullscreen: is_fullscreen(hwnd),
+            playing: false,
+            behind: None,
+        })
     }
 
     fn class_name(hwnd: HWND) -> String {
@@ -465,6 +481,89 @@ mod win {
         (rows == ICON_SIZE).then_some(pixels)
     }
 
+    /// Notices a video playing in the app in front, so watching one is not taken for being away.
+    /// It never learns what is playing.
+    #[derive(Default)]
+    pub struct Player {
+        com: bool,
+        checked: Option<(Instant, String, bool)>,
+    }
+
+    impl Player {
+        /// Whether `exe` plays a video. Only looks once there was no input for a while, and
+        /// then every few seconds.
+        pub fn playing(&mut self, exe: &str, idle_secs: u64) -> bool {
+            if idle_secs < 20 {
+                self.checked = None;
+                return false;
+            }
+            if let Some((at, of, playing)) = &self.checked
+                && of == exe
+                && at.elapsed() < Duration::from_secs(5)
+            {
+                return *playing;
+            }
+            // Players ask Windows to keep the screen on during a video, but not for music.
+            let playing = screen_kept_on() && self.has_sound(exe).unwrap_or(false);
+            self.checked = Some((Instant::now(), exe.to_string(), playing));
+            playing
+        }
+
+        /// Whether a program with this exe name is playing sound, as in the volume mixer.
+        fn has_sound(&mut self, exe: &str) -> Option<bool> {
+            let mut pids = HashSet::new();
+            // SAFETY: COM is started on this thread before its first use, and the interfaces
+            // free themselves. Nothing is recorded or changed.
+            unsafe {
+                if !self.com {
+                    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                    self.com = true;
+                }
+                let devices: IMMDeviceEnumerator =
+                    CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+                let devices = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE).ok()?;
+                for i in 0..devices.GetCount().ok()? {
+                    let device = devices.Item(i).ok()?;
+                    let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)
+                    else {
+                        continue;
+                    };
+                    let Ok(sessions) = manager.GetSessionEnumerator() else { continue };
+                    for j in 0..sessions.GetCount().unwrap_or(0) {
+                        let Ok(session) = sessions.GetSession(j) else { continue };
+                        if session.GetState() == Ok(AudioSessionStateActive)
+                            && let Ok(session) = session.cast::<IAudioSessionControl2>()
+                            && let Ok(pid) = session.GetProcessId()
+                        {
+                            pids.insert(pid);
+                        }
+                    }
+                }
+            }
+            // Browsers play sound from a helper process with the same exe name.
+            let found = each_process(|pid, name| {
+                (pids.contains(&pid) && name.eq_ignore_ascii_case(exe)).then_some(())
+            });
+            Some(found.is_some())
+        }
+    }
+
+    /// Whether any program asked Windows to keep the screen on.
+    fn screen_kept_on() -> bool {
+        let mut state = 0u32;
+        // SAFETY: the out buffer is a u32 passed with its true size.
+        let status = unsafe {
+            CallNtPowerInformation(
+                SystemExecutionState,
+                None,
+                0,
+                Some((&raw mut state).cast()),
+                size_of::<u32>() as u32,
+            )
+        };
+        status.is_ok() && state & ES_DISPLAY_REQUIRED.0 != 0
+    }
+
     /// Time since the last keyboard, mouse or controller use. Only "when", never "what".
     pub struct Input {
         pads: [Pad; 4],
@@ -600,6 +699,15 @@ mod stub {
         Default::default()
     }
 
+    #[derive(Default)]
+    pub struct Player;
+
+    impl Player {
+        pub fn playing(&mut self, _exe: &str, _idle_secs: u64) -> bool {
+            false
+        }
+    }
+
     pub struct Input;
 
     impl Input {
@@ -614,7 +722,7 @@ mod stub {
 }
 
 #[cfg(not(windows))]
-pub use stub::{Input, Watcher, file_description, file_icon, running_exes, watch_screen};
+pub use stub::{Input, Player, Watcher, file_description, file_icon, running_exes, watch_screen};
 
 impl Default for Input {
     fn default() -> Self {
@@ -635,6 +743,46 @@ mod tests {
         watch_screen();
         std::thread::sleep(std::time::Duration::from_secs(2));
         assert!(screen_on());
+    }
+
+    /// Needs a sound device, so it is run by hand: `cargo test -- --ignored`. Another program
+    /// plays silence and keeps the screen on, as a video player does.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs a sound device"]
+    fn a_program_that_plays_a_video_is_noticed() {
+        use std::os::windows::process::CommandExt;
+        let script = r#"
+            Add-Type 'using System.Runtime.InteropServices; public class P {
+                [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); }'
+            $m = New-Object IO.MemoryStream; $w = New-Object IO.BinaryWriter $m; $n = 160000
+            $w.Write([Text.Encoding]::ASCII.GetBytes('RIFF')); $w.Write([int](36 + $n))
+            $w.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt ')); $w.Write([int]16)
+            $w.Write([int16]1); $w.Write([int16]1); $w.Write([int]8000); $w.Write([int]16000)
+            $w.Write([int16]2); $w.Write([int16]16)
+            $w.Write([Text.Encoding]::ASCII.GetBytes('data')); $w.Write([int]$n)
+            $w.Write((New-Object byte[] $n)); $m.Position = 0
+            if ($env:VIDEO) { [void][P]::SetThreadExecutionState([uint32]'0x80000002') }
+            $s = New-Object Media.SoundPlayer $m; $s.PlaySync()"#;
+        let watched = |video: bool| {
+            let mut player = std::process::Command::new("powershell.exe");
+            player.args(["-NoProfile", "-Command", script]).creation_flags(0x0800_0000);
+            if video {
+                player.env("VIDEO", "1");
+            }
+            let mut player = player.spawn().unwrap();
+            let seen = (0..12).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                Player::default().playing("PowerShell.exe", 60)
+            });
+            let other = Player::default().playing("other.exe", 60);
+            let _ = player.kill();
+            let _ = player.wait();
+            (seen, other)
+        };
+        assert_eq!(watched(true), (true, false));
+        // Only sound is music, not a video.
+        assert_eq!(watched(false), (false, false));
     }
 
     /// Needs an app in front, so it is run by hand: `cargo test -- --ignored`.

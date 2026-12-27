@@ -113,6 +113,7 @@ fn spawn_tracker(app: AppHandle, shared: Shared) {
     std::thread::spawn(move || {
         let mut input = platform::Input::new();
         let mut watcher = platform::Watcher::default();
+        let mut player = platform::Player::default();
         let mut last_check = Instant::now();
         let mut cleaned_on = None;
         loop {
@@ -127,8 +128,11 @@ fn spawn_tracker(app: AppHandle, shared: Shared) {
                 }
             }
             if !shared.engine().paused() {
-                let seen = watcher.foreground();
+                let mut seen = watcher.foreground();
                 let idle = input.idle_secs();
+                if let Some(seen) = &mut seen {
+                    seen.playing = player.playing(&seen.exe, idle);
+                }
                 let now = Utc::now().timestamp();
                 let reminder = {
                     let mut engine = shared.engine();
@@ -139,6 +143,11 @@ fn spawn_tracker(app: AppHandle, shared: Shared) {
                 if let Some(text) = reminder {
                     notify(&app, "Time for a break?", &text);
                 }
+            }
+            // Also while paused, so a running focus session always says when it is over.
+            let focus = shared.engine().focus_done(Utc::now().timestamp());
+            if let Ok(Some(text)) = focus {
+                notify(&app, "Focus session done", &text);
             }
             if last_check.elapsed() >= Duration::from_secs(60) {
                 last_check = Instant::now();
@@ -277,6 +286,9 @@ pub fn run() {
             commands::set_autostart,
             commands::status,
             commands::export_csv,
+            commands::focus_sessions,
+            commands::start_focus,
+            commands::stop_focus,
             commands::clear_history,
             commands::check_for_update,
             commands::install_update,
