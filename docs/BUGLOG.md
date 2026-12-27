@@ -2,6 +2,18 @@
 
 Newest first.
 
+## BUG-016: Version 0.12.0 was built but never published
+
+- **Symptom:** The release run failed at its last step, so 0.12.0 has a tag but no download.
+- **Error:** `Resource not accessible by integration` (create a release)
+- **Root cause:** Most likely a commit that changed `.github/workflows` was pushed to main while
+  0.12.0 was building. GitHub's built-in token may not publish a release for a commit whose
+  workflow files differ from those on main. Its permissions were the same as for 0.11.0, which
+  was published.
+- **Fix:** 0.12.0 is skipped. 0.13.0 has everything in it.
+- **Regression test:** None. It depends on when commits are pushed.
+- **Lesson:** Do not push workflow changes while a release is being built.
+
 ## BUG-015: The menu of hidden icons counted as Windows Explorer
 
 - **Symptom:** After opening the dashboard from the icons next to the clock, the "Now" box showed
