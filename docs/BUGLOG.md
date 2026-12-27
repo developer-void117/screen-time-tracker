@@ -2,6 +2,29 @@
 
 Newest first.
 
+## BUG-014: Opening the dashboard took time away from the game
+
+- **Symptom:** While the dashboard was open over a fullscreen game, the game's time stood still.
+- **Root cause:** Since BUG-012 the dashboard's own window was left out completely.
+- **Fix:** That time now counts for the app used before it, as long as it still has a window.
+- **Regression test:** `looking_at_the_dashboard_counts_for_the_app_used_before` in
+  `tracker.rs`.
+- **Lesson:** Hiding something from a list must not lose the time spent on it.
+
+## BUG-013: Background time stood still behind the dashboard
+
+- **Symptom:** A game open behind the dashboard got no time at all, neither as the app in use
+  nor in the background.
+- **Root cause:** Background time was only added when another app was in use at the moment of
+  the check, and the dashboard's own window does not count as one. The check also gave a whole
+  minute to whatever it saw at that moment.
+- **Fix:** Every second is noted for the app in front or as idle, and each minute every running
+  app gets the part of it in which it was not in front.
+- **Regression test:** `a_game_behind_the_dashboard_or_behind_nobody_gets_background_time` in
+  `tracker.rs`.
+- **Lesson:** When one window is made an exception, check everything that asks "is an app in
+  use?".
+
 ## BUG-012: The app counted itself
 
 - **Symptom:** Screen Time Tracker was the second most used app and made "Other" the biggest

@@ -86,12 +86,14 @@ which shows the window, if your PC does not have it.
 ## How it decides what counts
 
 - **The app in front counts.** Apps in the background do not, even if they play music.
-- **Background time is a separate list.** Once a minute, while you use the PC, the app looks at
-  the public list of running programs. Apps you have used before that are running, but not in
-  front, get that minute. No running program is opened for this.
-- **This app itself is never listed.** Time you look at it counts as idle.
+- **Background time is kept apart.** Once a minute the app looks at the public list of running
+  programs. Every app you have used before that is running gets the screen time in which it was
+  not in front, also while you are idle. It is shown next to each app but
+  not added to the total, because several apps run at once. No running program is opened for this.
+- **This app itself is never listed.** Time you look at it counts for the app you used
+  before it, or as idle if that is closed.
 - **Idle:** after 5 minutes without input (you can change this) the time counts as idle, from
-  your last input on. The empty desktop, the lock screen and this app's own window are idle too.
+  your last input on. The empty desktop and the lock screen are idle too.
 - **Fullscreen games and videos always count**, because people watch without touching anything.
 - **Controllers count as input.** A stick that drifts on its own does not.
 - **The daily average** covers days with recorded time. Today is left out until it is over.
@@ -120,7 +122,7 @@ changes, not every second.
 - One app counts at a time, also with several monitors.
 - All websites count as your browser, because the app does not look at pages or titles.
 - Limits are checked once a minute, and Windows may hold back notifications during a game.
-- Background time is counted in whole minutes, and a program that keeps running after you close
+- Background time can be up to a minute off when a program starts or closes, and one that keeps running after you close
   its window still counts as open.
 - Pausing lasts until you resume or restart the app.
 - Store games installed in a protected folder may start out as "Other".

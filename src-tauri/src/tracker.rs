@@ -3,11 +3,11 @@
 //!
 //! `Engine` never reads the clock or Windows itself, so tests drive it with made-up times.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::breaks::BreakTimer;
 use crate::categories::{IDLE_CATEGORY, OWN_EXE, app_key, display_name};
-use crate::platform::{Foreground, is_shell_exe};
+use crate::platform::{Foreground, file_name, is_shell_exe};
 use crate::sessionizer::{Event, IDLE, Observation, Sessionizer};
 use crate::store::{Result, Store};
 
@@ -48,10 +48,12 @@ pub struct Engine {
     sessionizer: Sessionizer,
     current: Option<Current>,
     paused: bool,
-    own_window: bool,
     last_error: Option<String>,
     breaks: BreakTimer,
     break_minutes: i64,
+    /// Seconds each app, or idle time, was counted since background time was last added.
+    in_front: HashMap<i64, i64>,
+    last_tick: Option<i64>,
 }
 
 impl Engine {
@@ -71,8 +73,9 @@ impl Engine {
             sessionizer: Sessionizer::new(minutes * 60),
             current: None,
             paused: false,
-            own_window: false,
             last_error: None,
+            in_front: HashMap::new(),
+            last_tick: None,
         })
     }
 
@@ -123,7 +126,7 @@ impl Engine {
     /// Pause (closing the open session) or resume.
     pub fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
-        self.own_window = false;
+        self.last_tick = None;
         if paused {
             self.close();
         }
@@ -141,11 +144,6 @@ impl Engine {
     /// Whether an app is being used, and the time is not just idle.
     pub fn in_use(&self) -> bool {
         self.current.as_ref().is_some_and(|c| c.category != IDLE_CATEGORY)
-    }
-
-    /// Whether the dashboard itself is in front, which counts as idle time.
-    pub fn own_window(&self) -> bool {
-        self.own_window
     }
 
     /// Why the last tick could not be saved, if it could not.
@@ -166,13 +164,20 @@ impl Engine {
         if self.paused {
             return;
         }
-        self.own_window = seen.is_some_and(|f| f.exe.eq_ignore_ascii_case(OWN_EXE));
-        let seen = seen.filter(|_| !self.own_window);
+        // Looking at the dashboard counts for the app used before it, or as idle without one.
+        let own_window = seen.is_some_and(|f| f.exe.eq_ignore_ascii_case(OWN_EXE));
+        let before = seen.filter(|_| own_window).and_then(|f| f.behind.as_ref());
+        let before = before.map(|path| Foreground {
+            path: path.clone(),
+            exe: file_name(path).to_string(),
+            fullscreen: false,
+            behind: None,
+        });
+        let seen = if own_window { before.as_ref() } else { seen };
         let observation = Observation {
-            app: if self.own_window {
-                Some(IDLE.to_string())
-            } else {
-                seen.map(|f| app_key(&f.path))
+            app: match seen {
+                Some(f) => Some(app_key(&f.path)),
+                None => own_window.then(|| IDLE.to_string()),
             },
             screen_on,
             idle_secs,
@@ -187,6 +192,11 @@ impl Engine {
                 self.current = None;
                 self.last_error = Some(e.to_string());
             }
+        }
+        // A longer gap is sleep, which is no screen time.
+        let passed = self.last_tick.replace(now).map_or(0, |last| now - last);
+        if let Some(c) = self.current.as_ref().filter(|_| (1..=10).contains(&passed)) {
+            *self.in_front.entry(c.app_id).or_default() += passed;
         }
     }
 
@@ -205,24 +215,29 @@ impl Engine {
         ))
     }
 
-    /// Add `seconds` of background time to every known app that is running (`running` holds
-    /// lower-case exe names) while another app is in use.
-    pub fn add_background(&self, day: &str, running: &HashSet<String>, seconds: i64) -> Result<()> {
-        let Some(current) = self.current.as_ref().filter(|_| self.in_use()) else {
-            return Ok(());
-        };
-        let known = self.store.app_exes()?;
+    /// Whether any screen time has passed since background time was last added.
+    pub fn background_due(&self) -> bool {
+        !self.in_front.is_empty()
+    }
+
+    /// Give every known app that is running (`running` holds lower-case exe names) the screen
+    /// time since the last call in which it was not the one in use.
+    pub fn add_background(&mut self, day: &str, running: &HashSet<String>) -> Result<()> {
+        let in_front = std::mem::take(&mut self.in_front);
+        let total: i64 = in_front.values().sum();
         // Programs are told apart by exe name here, so each name counts only once.
-        let mut done: HashSet<String> = NEVER_BACKGROUND.iter().map(|e| e.to_string()).collect();
-        done.extend(known.iter().filter(|a| a.0 == current.app_id).map(|a| a.1.to_lowercase()));
-        let behind: Vec<i64> = known
-            .into_iter()
-            .map(|(id, exe)| (id, exe.to_lowercase()))
-            .filter(|(_, exe)| running.contains(exe) && !is_shell_exe(exe))
-            .filter(|(_, exe)| done.insert(exe.clone()))
-            .map(|(id, _)| id)
-            .collect();
-        self.store.add_background(day, &behind, seconds)
+        let mut behind: HashMap<String, (i64, i64)> = HashMap::new();
+        for (id, exe) in self.store.app_exes()? {
+            let exe = exe.to_lowercase();
+            if running.contains(&exe)
+                && !is_shell_exe(&exe)
+                && !NEVER_BACKGROUND.contains(&exe.as_str())
+            {
+                behind.entry(exe).or_insert((id, total)).1 -= in_front.get(&id).unwrap_or(&0);
+            }
+        }
+        let behind: Vec<(i64, i64)> = behind.into_values().filter(|b| b.1 > 0).collect();
+        self.store.add_background(day, &behind)
     }
 
     /// Last week in one line, once per week and only if anything was recorded. `week` names
@@ -393,6 +408,7 @@ mod tests {
             path: path.into(),
             exe: crate::platform::file_name(path).into(),
             fullscreen: false,
+            behind: None,
         }
     }
 
@@ -493,21 +509,41 @@ mod tests {
     }
 
     #[test]
-    fn looking_at_the_dashboard_is_idle_time() {
+    fn looking_at_the_dashboard_without_another_app_is_idle_time() {
         let mut e = engine();
         run(&mut e, &app("C:\\a.exe"), 0, 10);
         let own = app("C:\\s\\Screen-Time-Tracker.exe");
         run(&mut e, &own, 11, 60);
-        assert!(e.own_window());
         assert!(!e.in_use());
         run(&mut e, &app("C:\\a.exe"), 61, 70);
-        assert!(!e.own_window());
         e.close();
         assert_eq!(seconds(&e), [("Idle".into(), 50), ("A".into(), 20)]);
         // It is still time at the screen, so not a break either.
         e.set_break_minutes(15).unwrap();
         let due = (0..=900).filter(|&t| e.break_reminder(t, Some(&own), 0).is_some()).count();
         assert_eq!(due, 1);
+    }
+
+    #[test]
+    fn looking_at_the_dashboard_counts_for_the_app_used_before() {
+        let mut e = engine();
+        let game = Foreground { fullscreen: true, ..app("C:\\game.exe") };
+        let own =
+            Foreground { behind: Some("C:\\game.exe".into()), ..app(&format!("C:\\{OWN_EXE}")) };
+        run(&mut e, &game, 0, 100);
+        run(&mut e, &own, 101, 200);
+        run(&mut e, &game, 201, 300);
+        // One session: opening the dashboard did not interrupt it.
+        assert_eq!(e.now().map(|n| (n.app, n.since)), Some(("Game".into(), 0)));
+        // Tracking that starts with the dashboard open knows the app as well.
+        e.close();
+        run(&mut e, &own, 400, 450);
+        // Walking away from it is idle time as usual.
+        for t in 451..=1000 {
+            e.tick(t, Some(&own), (t - 450) as u64, true, |_| None);
+        }
+        e.close();
+        assert_eq!(seconds(&e), [("Idle".into(), 550), ("Game".into(), 350)]);
     }
 
     #[test]
@@ -547,17 +583,35 @@ mod tests {
             ["discord.exe", "code.exe", "explorer.exe", "game.exe", "never-used.exe"]
                 .map(String::from)
                 .into();
-        e.add_background("2026-12-26", &running, 60).unwrap();
+        e.add_background("2026-12-26", &running).unwrap();
         let behind = |e: &Engine| -> Vec<(String, i64)> {
             let apps = e.store.background_by_app("2026-12-26", "2026-12-26").unwrap();
             apps.into_iter().map(|a| (a.name, a.seconds)).collect()
         };
-        assert_eq!(behind(&e), [("Code".into(), 60), ("Discord".into(), 60)]);
-        // Nobody at the PC: nothing is added.
-        e.close();
-        e.add_background("2026-12-26", &running, 60).unwrap();
-        assert_eq!(behind(&e).len(), 2);
-        assert_eq!(behind(&e)[0].1, 60);
+        // Of 60 seconds, each gets the part in which it was not in front.
+        let expected = [("Discord".into(), 50), ("Game".into(), 50), ("Code".into(), 40)];
+        assert_eq!(behind(&e), expected);
+        // The screen is off: nothing is added.
+        assert!(!e.background_due());
+        for t in 61..=120 {
+            e.tick(t, None, 0, false, |_| None);
+        }
+        assert!(!e.background_due());
+        e.add_background("2026-12-26", &running).unwrap();
+        assert_eq!(behind(&e), expected);
+    }
+
+    #[test]
+    fn a_game_behind_the_dashboard_or_behind_nobody_gets_background_time() {
+        let mut e = engine();
+        run(&mut e, &app("C:\\game.exe"), 0, 30);
+        run(&mut e, &app(&format!("C:\\{OWN_EXE}")), 31, 60);
+        for t in 61..=90 {
+            e.tick(t, None, 0, true, |_| None);
+        }
+        e.add_background("2026-12-26", &["game.exe".to_string()].into()).unwrap();
+        let apps = e.store.background_by_app("2026-12-26", "2026-12-26").unwrap();
+        assert_eq!(apps.iter().map(|a| a.seconds).collect::<Vec<_>>(), [60]);
     }
 
     #[test]

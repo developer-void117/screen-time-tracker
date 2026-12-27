@@ -274,8 +274,6 @@ pub struct Status {
     since: Option<i64>,
     /// Seconds the current app was used today, this time included.
     today: i64,
-    /// The dashboard itself is in front, which counts as idle time.
-    viewing: bool,
     /// Why time is not being saved right now, if something is wrong.
     error: Option<String>,
 }
@@ -291,7 +289,6 @@ pub fn status(shared: State<Shared>) -> Status {
         app_id,
         today: spans.unwrap_or_default().iter().map(|s| s.1 - s.0).sum(),
         tracking: !engine.paused(),
-        viewing: engine.own_window(),
         since: now.as_ref().map(|n| n.since),
         category: now.as_ref().map(|n| n.category.clone()),
         app: now.map(|n| n.app),

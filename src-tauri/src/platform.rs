@@ -15,6 +15,9 @@ pub struct Foreground {
     pub exe: String,
     /// The window covers exactly one whole monitor.
     pub fullscreen: bool,
+    /// Only when this app's own window is in front: the path of the app used before it, if
+    /// that still has a window open.
+    pub behind: Option<String>,
 }
 
 /// Window edges in screen pixels.
@@ -120,9 +123,11 @@ mod win {
     use windows::Win32::UI::Shell::SHDefExtractIconW;
     use windows::Win32::UI::WindowsAndMessaging::{
         DEVICE_NOTIFY_CALLBACK, DestroyIcon, FindWindowExW, GetClassNameW, GetForegroundWindow,
-        GetIconInfo, GetWindowRect, GetWindowThreadProcessId, HICON, ICONINFO,
+        GetIconInfo, GetWindowRect, GetWindowThreadProcessId, HICON, ICONINFO, IsWindowVisible,
     };
     use windows::core::{HSTRING, PWSTR, w};
+
+    use crate::categories::OWN_EXE;
 
     use super::{
         Edges, Foreground, ICON_SIZE, file_name, fills_monitor, icon_to_rgba, is_shell_exe,
@@ -133,7 +138,12 @@ mod win {
     #[derive(Default)]
     pub struct Watcher {
         last: Option<(isize, u32, String)>,
+        /// The last few windows in use, newest last.
+        pub(super) used: Vec<(isize, u32, String)>,
     }
+
+    /// How many windows are remembered as used before.
+    const USED: usize = 8;
 
     impl Watcher {
         /// The app in front, or `None` on the lock screen, the bare desktop or the taskbar.
@@ -155,7 +165,27 @@ mod win {
                     path
                 }
             };
-            describe(hwnd, path)
+            let mut seen = describe(hwnd, path)?;
+            if seen.exe.eq_ignore_ascii_case(OWN_EXE) {
+                seen.behind = self.behind();
+            } else if self.used.last().is_none_or(|u| u.0 != window || u.2 != seen.path) {
+                self.used.retain(|u| u.0 != window);
+                if self.used.len() == USED {
+                    self.used.remove(0);
+                }
+                self.used.push((window, pid, seen.path.clone()));
+            }
+            Some(seen)
+        }
+
+        /// The app used last that still has its window, minimized or not.
+        pub(super) fn behind(&mut self) -> Option<String> {
+            self.used.retain(|(window, pid, _)| {
+                let hwnd = HWND(*window as *mut c_void);
+                // SAFETY: only asks about a handle, which may be of a window long gone.
+                unsafe { IsWindowVisible(hwnd) }.as_bool() && window_pid(hwnd) == Some(*pid)
+            });
+            self.used.last().map(|u| u.2.clone())
         }
     }
 
@@ -180,7 +210,7 @@ mod win {
         if is_shell_exe(&exe) {
             return None;
         }
-        Some(Foreground { exe, path, fullscreen: is_fullscreen(hwnd) })
+        Some(Foreground { exe, path, fullscreen: is_fullscreen(hwnd), behind: None })
     }
 
     fn class_name(hwnd: HWND) -> String {
@@ -605,6 +635,18 @@ mod tests {
         watch_screen();
         std::thread::sleep(std::time::Duration::from_secs(2));
         assert!(screen_on());
+    }
+
+    /// Needs an app in front, so it is run by hand: `cargo test -- --ignored`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs an app in front"]
+    fn the_app_used_before_is_remembered_while_its_window_is_open() {
+        let mut watcher = Watcher::default();
+        let seen = watcher.foreground().expect("an app in front");
+        assert_eq!(watcher.behind(), Some(seen.path));
+        watcher.used.push((1, 1, "gone.exe".into()));
+        assert_ne!(watcher.behind(), Some("gone.exe".into()));
     }
 
     #[test]

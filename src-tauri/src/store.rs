@@ -461,10 +461,10 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Add time that apps were open behind another one. `day` is a local `YYYY-MM-DD`.
-    pub fn add_background(&self, day: &str, app_ids: &[i64], seconds: i64) -> Result<()> {
+    /// Add the seconds that apps were open but not in use, by app id. `day` is a local `YYYY-MM-DD`.
+    pub fn add_background(&self, day: &str, apps: &[(i64, i64)]) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        for id in app_ids {
+        for (id, seconds) in apps {
             tx.execute(
                 "INSERT INTO background (day, app_id, seconds) VALUES (?1, ?2, ?3)
                  ON CONFLICT(day, app_id) DO UPDATE SET seconds = seconds + excluded.seconds",
@@ -653,9 +653,9 @@ mod tests {
     #[test]
     fn background_time_adds_up_per_day_and_is_cleaned_up() {
         let (s, chrome, game) = store_with_apps();
-        s.add_background("2026-12-01", &[chrome, game], 60).unwrap();
-        s.add_background("2026-12-02", &[chrome], 60).unwrap();
-        s.add_background("2026-12-02", &[chrome], 60).unwrap();
+        s.add_background("2026-12-01", &[(chrome, 60), (game, 60)]).unwrap();
+        s.add_background("2026-12-02", &[(chrome, 60)]).unwrap();
+        s.add_background("2026-12-02", &[(chrome, 60)]).unwrap();
         let time = |first, last| -> Vec<(i64, i64)> {
             let apps = s.background_by_app(first, last).unwrap();
             apps.iter().map(|a| (a.app_id, a.seconds)).collect()
@@ -708,7 +708,7 @@ mod tests {
         let (s, chrome, game) = store_with_apps();
         session(&s, chrome, 0, 100);
         session(&s, game, 100, 150);
-        s.add_background("2026-12-26", &[chrome], 60).unwrap();
+        s.add_background("2026-12-26", &[(chrome, 60)]).unwrap();
         s.set_hidden(chrome, true).unwrap();
         let ids = |s: &Store| -> Vec<i64> {
             s.usage_by_app(0, 200).unwrap().iter().map(|a| a.app_id).collect()

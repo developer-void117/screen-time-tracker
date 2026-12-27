@@ -67,7 +67,7 @@ pub(crate) fn theme(name: &str) -> Option<Theme> {
 /// Give our own title bar the colour of the side menu (`--side` in App.css).
 pub(crate) fn colour_title_bar(window: &Window) {
     let dark = window.theme().is_ok_and(|t| t == Theme::Dark);
-    let (bar, ink) = if dark { (0x131626, 0xeef0fb) } else { (0xffffff, 0x171a2b) };
+    let (bar, ink) = if dark { (0x0f1e21, 0xedf5f2) } else { (0xffffff, 0x10262a) };
     #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
         platform::colour_title_bar(hwnd.0, bar, ink);
@@ -140,25 +140,24 @@ fn spawn_tracker(app: AppHandle, shared: Shared) {
                     notify(&app, "Time for a break?", &text);
                 }
             }
-            let waited = last_check.elapsed();
-            if waited >= Duration::from_secs(60) {
+            if last_check.elapsed() >= Duration::from_secs(60) {
                 last_check = Instant::now();
-                every_minute(&app, &shared, today, waited);
+                every_minute(&app, &shared, today);
             }
             std::thread::sleep(Duration::from_secs(1));
         }
     });
 }
 
-fn every_minute(app: &AppHandle, shared: &Shared, today: NaiveDate, waited: Duration) {
+fn every_minute(app: &AppHandle, shared: &Shared, today: NaiveDate) {
     let day = today.to_string();
+    let due = shared.engine().background_due();
+    if due {
+        let running = platform::running_exes();
+        let _ = shared.engine().add_background(&day, &running);
+    }
     let in_use = shared.engine().in_use();
     if in_use {
-        let running = platform::running_exes();
-        // After sleep the wait is long, but only the last minute is certain.
-        let seconds = waited.as_secs().min(90) as i64;
-        let _ = shared.engine().add_background(&day, &running, seconds);
-
         let monday = days::monday(today);
         let start = |weeks_ago: u64| days::day_start(&Local, monday - Days::new(7 * weeks_ago));
         let summary =

@@ -7,37 +7,39 @@
 @property --hero-from {
   syntax: "<color>";
   inherits: true;
-  initial-value: #5b3fd6;
+  initial-value: #b53d2a;
 }
 @property --hero-to {
   syntax: "<color>";
   inherits: true;
-  initial-value: #2f62d0;
+  initial-value: #7a2b5a;
 }
 :root {
   color-scheme: light dark;
-  --page: #f3f4fb;
+  --page: #eff4f1;
   --side: #ffffff;
   --surface: #ffffff;
-  --ink: #171a2b;
-  --ink-2: #5d6380;
-  --line: #e1e4f0;
-  --hover: #eceefa;
-  --slot: #f1f2fa;
-  --accent: #6246e0;
+  --ink: #10262a;
+  --ink-2: #4d6769;
+  --line: #d9e4e0;
+  --hover: #e4eeea;
+  --slot: #ebf2ef;
+  --accent: #c0432a;
+  /* Plain progress, so that red keeps meaning "limit reached". */
+  --calm: #2b7f88;
   --display: "Outfit", "Segoe UI Variable Display", "Segoe UI", sans-serif;
   --danger: #b3261e;
   --warning: #b96a00;
-  --shadow: 0 1px 2px rgb(23 26 43 / 0.05), 0 6px 20px rgb(23 26 43 / 0.05);
+  --shadow: 0 1px 2px rgb(16 38 42 / 0.05), 0 6px 20px rgb(16 38 42 / 0.05);
   /* Checked for colour blindness in this order, in both modes. */
-  --games: #7c5cf0;
-  --work: #f0803c;
-  --browsing: #10a5b8;
-  --social: #e09a10;
-  --entertainment: #e8508f;
-  --other: #8d93ad;
+  --games: #e2583a;
+  --work: #2f86cc;
+  --browsing: #d99a12;
+  --social: #1f9d74;
+  --entertainment: #b45fc8;
+  --other: #7f9694;
   /* Quieter than the categories on purpose. */
-  --idle: #b9c3ee;
+  --idle: #b3d0d3;
   font:
     15px/1.45 "Segoe UI Variable Text",
     "Segoe UI",
@@ -48,25 +50,26 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #0e101c;
-    --side: #131626;
-    --surface: #171a2b;
-    --ink: #eef0fb;
-    --ink-2: #9ea4c2;
-    --line: #272b42;
-    --hover: #212540;
-    --slot: #1d2136;
-    --accent: #a18bff;
+    --page: #0b1719;
+    --side: #0f1e21;
+    --surface: #13262a;
+    --ink: #edf5f2;
+    --ink-2: #9bb3b1;
+    --line: #21393d;
+    --hover: #1c343a;
+    --slot: #192f34;
+    --accent: #ff9a78;
+    --calm: #58b9bb;
     --danger: #ff8a80;
     --warning: #ffb547;
     --shadow: none;
-    --games: #8b6cf6;
-    --work: #eb7632;
-    --browsing: #12a5b8;
-    --social: #cc8a0a;
-    --entertainment: #e8508f;
-    --other: #7f86a3;
-    --idle: #45508c;
+    --games: #ee6a4a;
+    --work: #3d93d6;
+    --browsing: #c08c12;
+    --social: #2fa57c;
+    --entertainment: #c06fd2;
+    --other: #78908f;
+    --idle: #3a5c68;
   }
 }
 * {
@@ -480,7 +483,7 @@ input[aria-invalid="true"] {
   border-radius: 4px;
 }
 .split-active {
-  background: var(--accent);
+  background: var(--calm);
 }
 .split-idle {
   background: var(--idle);
@@ -845,7 +848,7 @@ td.number {
   background: var(--slot);
 }
 .track .fine {
-  background: var(--accent);
+  background: var(--calm);
 }
 .track .near {
   background: var(--warning);

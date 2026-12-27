@@ -16,7 +16,8 @@ import { activeHours, averagePerDay, comparison, difference, sum } from "./week"
 
 const FIRST_APPS = 8;
 
-function AppList({ apps }: { apps: AppUsage[] }) {
+function AppList({ apps, background = [] }: { apps: AppUsage[]; background?: AppUsage[] }) {
+  const behind = new Map(background.map((a) => [a.app_id, a.seconds]));
   const [all, setAll] = useState(false);
   const longest = apps[0]?.seconds ?? 1;
   return (
@@ -27,7 +28,10 @@ function AppList({ apps }: { apps: AppUsage[] }) {
             <AppIcon app={a} />
             <div className="app-name">
               <AppLink app={a} />
-              <span className="muted">{a.category}</span>
+              <span className="muted">
+                {a.category}
+                {behind.has(a.app_id) && ` · +${duration(behind.get(a.app_id)!)} in background`}
+              </span>
             </div>
             <div className="track">
               <div
@@ -284,7 +288,8 @@ export function Usage(props: {
                     Open in the background <span className="period">{period}</span>
                   </h2>
                   <p className="muted note">
-                    Running while you used another app. Not part of your screen time.
+                    Every app you use, while it was open but not in front. Not added to your total,
+                    because several apps run at once.
                   </p>
                   <AppList apps={data.background} />
                 </section>
@@ -294,7 +299,7 @@ export function Usage(props: {
               <h2>
                 Most used apps <span className="period">{period}</span>
               </h2>
-              <AppList apps={usedApps(data)} />
+              <AppList apps={usedApps(data)} background={data.background} />
             </section>
           </div>
         </>
